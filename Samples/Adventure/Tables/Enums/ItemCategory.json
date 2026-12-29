@@ -1,0 +1,22 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"displayName": "アイテム種別",
+	"description": "アイテムの大分類",
+	"constants": { "name": "name", "value": "id" },
+	"columns": [
+		{ "name": "id", "type": "int", "displayName": "値" },
+		{ "name": "name", "type": "string", "displayName": "識別名" },
+		{ "name": "display_name", "type": "string", "target": "client", "localize": true, "displayName": "表示名" }
+	],
+	"primaryKey": { "columns": [ "id" ] },
+	"secondaryKeys": [
+		{ "name": "by_name", "columns": [ "name" ], "unique": true }
+	],
+	"rows": [
+		{ "id": 0, "name": "None", "display_name": "なし" },
+		{ "id": 1, "name": "Goods", "display_name": "道具" },
+		{ "id": 2, "name": "Equipment", "display_name": "装備" },
+		{ "id": 3, "name": "Material", "display_name": "素材" }
+	]
+}

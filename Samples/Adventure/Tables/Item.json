@@ -1,0 +1,36 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"displayName": "アイテム",
+	"description": "道具、装備、素材の基本情報",
+	"columns": [
+		{ "name": "id", "type": "int", "displayName": "識別子" },
+		{ "name": "name", "type": "string", "target": "client", "maxLength": 16, "localize": true, "displayName": "名称" },
+		{ "name": "category", "reference": { "table": "ItemCategory", "column": "id", "display": "display_name" }, "displayName": "種別" },
+		{ "name": "rank", "type": "char", "default": "C", "displayName": "ランク", "description": "A～C の 1 文字" },
+		{ "name": "price_buy", "type": "int", "range": [ 0, 999999 ], "default": 0, "displayName": "購入価格", "description": "店で買うときの価格" },
+		{ "name": "price_sell", "type": "int", "nullable": true, "displayName": "売却価格", "obsolete": "購入価格から計算するため、使用しない" },
+		{ "name": "weight", "type": "float", "range": [ 0.0, 100.0 ], "default": 0.5, "displayName": "重さ" },
+		{ "name": "sellable", "type": "bool", "default": true, "displayName": "売却できる" },
+		{ "name": "material_ids", "reference": { "table": "Item", "column": "id", "display": "name" }, "length": 3, "nullable": true, "displayName": "合成の素材", "description": "合成に使うアイテム。空欄は素材なし" },
+		{ "name": "description", "type": "string", "nullable": true, "target": "client", "localize": true, "displayName": "説明文" },
+		{ "name": "memo", "type": "string", "nullable": true, "target": "none", "displayName": "メモ" }
+	],
+	"primaryKey": { "columns": [ "id" ] },
+	"secondaryKeys": [
+		{ "name": "by_category", "columns": [ "category" ] }
+	],
+	"rows": [
+		{ "id": 101, "name": "薬草", "category": 1, "price_buy": 10, "weight": 0.1, "description": "体力を 20 回復する。" },
+		{ "id": 102, "name": "回復薬", "category": 1, "rank": "B", "price_buy": 50, "price_sell": 20, "weight": 0.3, "material_ids": [ 101, 101, null ], "description": "体力を 100 回復する。", "memo": "序盤の主力" },
+		{ "id": 103, "name": "万能薬", "category": 1, "rank": "A", "price_buy": 400, "weight": 0.3, "material_ids": [ 101, 102, 303 ], "description": "すべての状態異常を治す。" },
+		{ "id": 104, "name": "古びた鍵", "category": 1, "sellable": false, "description": "どこかの扉を開ける。", "memo": "イベントで使う" },
+		{ "#disabled": true, "id": 105, "name": "没アイテム", "category": 1, "memo": "調整のため保留" },
+		{ "id": 201, "name": "銅の剣", "category": 2, "price_buy": 120, "weight": 3.5, "material_ids": [ 301, null, null ] },
+		{ "id": 202, "name": "炎の剣", "category": 2, "rank": "A", "price_buy": 2400, "weight": 4.25, "material_ids": [ 201, 302, null ], "description": "火の属性を持つ剣。" },
+		{ "id": 203, "name": "水晶の盾", "category": 2, "rank": "B", "price_buy": 1800, "weight": 6.0, "material_ids": [ 301, 303, null ] },
+		{ "id": 301, "name": "銅の鉱石", "category": 3, "price_buy": 30, "weight": 2.0 },
+		{ "id": 302, "name": "火の結晶", "category": 3, "rank": "B", "price_buy": 300 },
+		{ "id": 303, "name": "水晶のかけら", "category": 3, "rank": "B", "price_buy": 250 }
+	]
+}

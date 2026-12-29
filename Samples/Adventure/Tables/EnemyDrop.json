@@ -1,0 +1,20 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"displayName": "敵が落とすアイテム",
+	"description": "確率をプレイヤーに知られないよう、サーバーだけに出力する",
+	"target": "server",
+	"columns": [
+		{ "name": "enemy_id", "reference": { "table": "Enemy", "column": "id", "display": "name" }, "displayName": "敵" },
+		{ "name": "item_id", "reference": { "table": "Item", "column": "id", "display": "name" }, "displayName": "アイテム" },
+		{ "name": "rate", "type": "int", "range": [ 0, 10000 ], "displayName": "確率", "description": "10000 で 100%" }
+	],
+	"primaryKey": { "columns": [ "enemy_id", "item_id" ] },
+	"rows": [
+		{ "enemy_id": 1, "item_id": 101, "rate": 5000 },
+		{ "enemy_id": 2, "item_id": 101, "rate": 2500 },
+		{ "enemy_id": 2, "item_id": 302, "rate": 100 },
+		{ "enemy_id": 3, "item_id": 301, "rate": 10000 },
+		{ "enemy_id": 3, "item_id": 303, "rate": 1500 }
+	]
+}

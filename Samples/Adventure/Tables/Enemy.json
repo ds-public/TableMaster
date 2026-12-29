@@ -1,0 +1,18 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"displayName": "敵",
+	"columns": [
+		{ "name": "id", "type": "int", "displayName": "識別子" },
+		{ "name": "name", "type": "string", "target": "client", "localize": true, "displayName": "名称" },
+		{ "name": "hp", "type": "int", "range": [ 1, 999999 ], "displayName": "体力" },
+		{ "name": "weakness", "reference": { "table": "Element", "column": "id", "display": "display_name" }, "nullable": true, "displayName": "弱点の属性" },
+		{ "name": "experience", "type": "int", "default": 0, "displayName": "経験値" }
+	],
+	"primaryKey": { "columns": [ "id" ] },
+	"rows": [
+		{ "id": 1, "name": "スライム", "hp": 30, "weakness": 1, "experience": 3 },
+		{ "id": 2, "name": "こうもり", "hp": 24, "weakness": 3, "experience": 4 },
+		{ "id": 3, "name": "岩の番人", "hp": 480, "weakness": 2, "experience": 120 }
+	]
+}

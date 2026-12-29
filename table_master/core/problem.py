@@ -1,0 +1,80 @@
+"""GUI と CLI で共有する診断。
+
+コピー元: TileMapMaster tile_map_master/core/problem.py
+コミット: 9c6f68bce79e0222fcfde4fa1459463c95a9fc22
+"""
+
+# エラーコードと終了コードの対応。documents/03-CliSpecification.md 第 7 章と一致させる。
+EXIT_CODES = {
+    "INTERNAL_ERROR": 1,
+    "MISSING_DEPENDENCY": 1,
+    "INVALID_ARGUMENT": 2,
+    "INVALID_JSON": 3,
+    "UNSUPPORTED_VERSION": 3,
+    "UNKNOWN_TABLE": 3,
+    "UNKNOWN_COLUMN": 3,
+    "UNKNOWN_KEY": 3,
+    "DUPLICATE_NAME": 3,
+    "STRICT_WARNING": 3,
+    "HISTORY_NOT_KEPT": 3,
+    "NOTHING_TO_EXPORT": 3,
+    "NO_HISTORY": 3,
+    "UNKNOWN_AUTOSAVE": 3,
+    # 検査のコード。documents/01-Specification.md 第 9 章と一致させる。
+    "INVALID_DEFINITION": 3,
+    "INVALID_VALUE": 3,
+    "DUPLICATE_KEY": 3,
+    "BROKEN_REFERENCE": 3,
+    "REQUIRED_VALUE": 3,
+    "OUT_OF_RANGE": 3,
+    "INVALID_CONSTANT": 3,
+    "SINGLE_ROW_COUNT": 3,
+    "TARGET_MISMATCH": 3,
+    "KEY_NOT_EXPORTED": 3,
+    "SECONDARY_KEY_OMITTED": 3,
+    "NEVER_EXPORTED": 3,
+    "OBSOLETE_REFERENCE": 3,
+    "LARGE_ULONG": 3,
+    "SCALE_EXCEEDED": 3,
+    "UNEXPECTED_FILE": 3,
+    "READ_FAILED": 4,
+    "WRITE_FAILED": 4,
+    "SESSION_LOCKED": 5,
+    "SESSION_BUSY": 5,
+    "RECOVERY_REQUIRED": 5,
+    "EXTERNAL_MODIFICATION": 6,
+    "CONFIRMATION_REQUIRED": 7,
+    "CANCELLED": 130,
+}
+
+
+class Problem(Exception):
+    """処理を止める問題。place には PLACES の項目を必要な分だけ渡す。"""
+
+    PLACES = ("operation", "file", "table", "row", "key", "column", "index", "value")
+
+    def __init__(self, code, message, **place):
+        super().__init__(message)
+        unknown = place.keys() - set(self.PLACES)
+        if unknown:
+            raise TypeError(f"診断にない項目です {sorted(unknown)}")
+        self.code = code
+        self.message = message
+        self.place = place
+
+    @property
+    def status(self):
+        return EXIT_CODES[self.code]
+
+    def diagnostic(self):
+        return dict(code=self.code, message=self.message) | {
+            key: self.place[key] for key in self.PLACES if key in self.place}
+
+
+class Problems(Exception):
+    """複数の問題をまとめて返す。data には、失敗しても返す結果を渡せる。"""
+
+    def __init__(self, items, data=None):
+        super().__init__(f"{len(items)} 件の問題があります。")
+        self.items = list(items)
+        self.data = data

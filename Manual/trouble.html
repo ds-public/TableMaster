@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>困ったとき - TableMaster マニュアル</title>
+	<link rel="icon" href="../table_master/gui/table_master.png">
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header>
+		<img src="../table_master/gui/table_master.png" alt="">
+		<strong>TableMaster</strong>
+		<span>マニュアル</span>
+	</header>
+	<div class="page">
+		<nav aria-label="目次">
+			<ul>
+				<li><a href="index.html">はじめに</a></li>
+				<li><a href="tutorial.html">はじめてのテーブル</a></li>
+				<li><a href="edit.html">データを編集する</a></li>
+				<li><a href="columns.html">カラムとリレーション</a></li>
+				<li><a href="export.html">保存と出力</a></li>
+				<li><a href="ai.html">AI と作る</a></li>
+				<li><a href="trouble.html" aria-current="page">困ったとき</a></li>
+				<li><a href="../ReleaseNote/index.html">リリースノート</a></li>
+			</ul>
+		</nav>
+		<main>
+			<h1>困ったとき</h1>
+			<h2 id="python">起動しない</h2>
+			<p><code>setup.bat</code> をもう一度実行し、表示された案内に従ってください。Python を更新した後と、フォルダを移した後は、必ず必要です。</p>
+			<h2 id="exporting">エクスポートできない</h2>
+			<p>下の「検査の結果」にエラーの一覧が出ます。行をダブルクリックして、該当するセルを直してください。よくある原因は次のとおりです。</p>
+			<div class="table">
+				<table>
+					<thead>
+						<tr><th>表示</th><th>直し方</th></tr>
+					</thead>
+					<tbody>
+						<tr><td>…はありません</td><td>参照先のレコードがない。値を選び直すか、参照先に加える</td></tr>
+						<tr><td>…は無効なレコードです</td><td>参照先が無効になっている。有効にするか、別の値を選ぶ</td></tr>
+						<tr><td>…が空欄です</td><td>値を入れるか、「型」で null を許すか、「検査」で既定値を決める</td></tr>
+						<tr><td>重複しています</td><td>プライマリーキーなどの値を変える</td></tr>
+						<tr><td>…に出力されません</td><td>参照元か参照先の「出力先」を揃える</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<h2 id="changed">「外部で変更されています」と出る</h2>
+			<p>画面を開いている間に、Git や AI などがファイルを変えています。「読み直す」は、画面の変更を退避してから新しい内容を開きます。「上書き保存」は、画面で変えたテーブルを、画面の内容に置き換えます。</p>
+			<h2 id="locked">ほかの画面で編集中と出る</h2>
+			<p>同じプロジェクトを編集できる画面は 1 つだけです。もう 1 つの画面で保存するか、画面を閉じてください。</p>
+			<h2 id="lost">保存せずに終わってしまった</h2>
+			<p>次に開いたときの案内か、「ファイル」の「自動復旧…」から、退避した内容を復元できます。最後の退避より後の変更は戻りません。</p>
+			<h2 id="excel">Excel の表を取り込みたい</h2>
+			<p>同じ順番のカラムを作り、Excel でコピーした範囲を、<code>+</code> の行に貼り付けます。CSV ファイルからまとめて取り込む場合は、AI に頼んでください。</p>
+			<h2 id="move">別のパソコンに移したい</h2>
+			<p>プロジェクトのフォルダを、そのまま写します。<code>.TableMaster</code> には、保存履歴と画面の状態だけが入っているため、写さなくても構いません。</p>
+		</main>
+	</div>
+</body>
+</html>

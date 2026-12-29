@@ -1,0 +1,14 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"displayName": "プレイヤーの初期値",
+	"rowMode": "single",
+	"columns": [
+		{ "name": "money", "type": "int", "displayName": "所持金" },
+		{ "name": "ticket", "type": "int", "default": 0, "displayName": "チケット" },
+		{ "name": "item_ids", "reference": { "table": "Item", "column": "id", "display": "name" }, "length": 4, "nullable": true, "displayName": "最初に持つアイテム" }
+	],
+	"rows": [
+		{ "money": 500, "item_ids": [ 101, 101, 201, null ] }
+	]
+}

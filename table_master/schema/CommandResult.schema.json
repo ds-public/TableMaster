@@ -1,0 +1,139 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "CommandResult",
+	"type": "object",
+	"properties": {
+		"type": {
+			"const": "CommandResult"
+		},
+		"formatVersion": {
+			"const": 1
+		},
+		"success": {
+			"type": "boolean"
+		},
+		"exitCode": {
+			"type": "integer"
+		},
+		"command": {
+			"type": [
+				"string",
+				"null"
+			]
+		},
+		"target": {
+			"type": [
+				"string",
+				"null"
+			]
+		},
+		"data": {
+			"type": [
+				"object",
+				"null"
+			]
+		},
+		"warnings": {
+			"type": "array",
+			"maxItems": 1000,
+			"items": {
+				"type": "object",
+				"properties": {
+					"code": {
+						"type": "string"
+					},
+					"message": {
+						"type": "string"
+					},
+					"operation": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"file": {
+						"type": "string"
+					},
+					"table": {
+						"type": "string"
+					},
+					"row": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"key": {
+						"type": "array"
+					},
+					"column": {
+						"type": "string"
+					},
+					"index": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"value": {}
+				},
+				"required": [
+					"code",
+					"message"
+				],
+				"additionalProperties": false
+			}
+		},
+		"errors": {
+			"type": "array",
+			"maxItems": 1000,
+			"items": {
+				"type": "object",
+				"properties": {
+					"code": {
+						"type": "string"
+					},
+					"message": {
+						"type": "string"
+					},
+					"operation": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"file": {
+						"type": "string"
+					},
+					"table": {
+						"type": "string"
+					},
+					"row": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"key": {
+						"type": "array"
+					},
+					"column": {
+						"type": "string"
+					},
+					"index": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"value": {}
+				},
+				"required": [
+					"code",
+					"message"
+				],
+				"additionalProperties": false
+			}
+		}
+	},
+	"required": [
+		"type",
+		"formatVersion",
+		"success",
+		"exitCode",
+		"command",
+		"target",
+		"data",
+		"warnings",
+		"errors"
+	],
+	"additionalProperties": false
+}

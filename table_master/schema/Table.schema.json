@@ -1,0 +1,247 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Table",
+	"type": "object",
+	"properties": {
+		"type": {
+			"const": "Table"
+		},
+		"formatVersion": {
+			"const": 1
+		},
+		"displayName": {
+			"type": "string",
+			"minLength": 1
+		},
+		"description": {
+			"type": "string",
+			"minLength": 1
+		},
+		"obsolete": {
+			"type": "string",
+			"minLength": 1
+		},
+		"target": {
+			"enum": [
+				"shared",
+				"client",
+				"server",
+				"none"
+			],
+			"default": "shared"
+		},
+		"definition": {
+			"type": "string",
+			"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+		},
+		"rowMode": {
+			"enum": [
+				"multiple",
+				"single"
+			],
+			"default": "multiple"
+		},
+		"constants": {
+			"type": "object",
+			"properties": {
+				"name": {
+					"type": "string",
+					"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+				},
+				"value": {
+					"type": "string",
+					"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+				}
+			},
+			"required": [
+				"name",
+				"value"
+			],
+			"additionalProperties": false
+		},
+		"columns": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+					},
+					"type": {
+						"enum": [
+							"bool",
+							"byte",
+							"sbyte",
+							"short",
+							"ushort",
+							"int",
+							"uint",
+							"long",
+							"ulong",
+							"char",
+							"float",
+							"double",
+							"string"
+						]
+					},
+					"reference": {
+						"type": "object",
+						"properties": {
+							"table": {
+								"type": "string",
+								"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+							},
+							"column": {
+								"type": "string",
+								"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+							},
+							"display": {
+								"type": "string",
+								"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+							}
+						},
+						"required": [
+							"table",
+							"column"
+						],
+						"additionalProperties": false
+					},
+					"length": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 64
+					},
+					"nullable": {
+						"type": "boolean",
+						"default": false
+					},
+					"target": {
+						"enum": [
+							"shared",
+							"client",
+							"server",
+							"none"
+						]
+					},
+					"range": {
+						"type": "array",
+						"items": {
+							"type": [
+								"number",
+								"null"
+							]
+						},
+						"minItems": 2,
+						"maxItems": 2
+					},
+					"maxLength": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"default": {
+						"type": [
+							"boolean",
+							"number",
+							"string"
+						]
+					},
+					"localize": {
+						"type": "boolean",
+						"default": false
+					},
+					"displayName": {
+						"type": "string",
+						"minLength": 1
+					},
+					"description": {
+						"type": "string",
+						"minLength": 1
+					},
+					"obsolete": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"required": [
+					"name"
+				],
+				"additionalProperties": false
+			},
+			"minItems": 1,
+			"maxItems": 256
+		},
+		"primaryKey": {
+			"type": "object",
+			"properties": {
+				"columns": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+					},
+					"minItems": 1,
+					"maxItems": 8
+				},
+				"unique": {
+					"type": "boolean",
+					"default": true
+				}
+			},
+			"required": [
+				"columns"
+			],
+			"additionalProperties": false
+		},
+		"secondaryKeys": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+					},
+					"columns": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+						},
+						"minItems": 1,
+						"maxItems": 8
+					},
+					"unique": {
+						"type": "boolean",
+						"default": false
+					}
+				},
+				"required": [
+					"name",
+					"columns"
+				],
+				"additionalProperties": false
+			},
+			"default": []
+		},
+		"rows": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"#disabled": {
+						"type": "boolean",
+						"default": false
+					}
+				},
+				"description": "カラムの名前と値。値はカラムの型に従う"
+			}
+		}
+	},
+	"required": [
+		"type",
+		"formatVersion",
+		"rows"
+	],
+	"additionalProperties": false
+}

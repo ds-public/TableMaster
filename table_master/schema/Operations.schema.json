@@ -1,0 +1,654 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Operations",
+	"type": "object",
+	"properties": {
+		"type": {
+			"const": "Operations"
+		},
+		"formatVersion": {
+			"const": 1
+		},
+		"operations": {
+			"type": "array",
+			"maxItems": 100000,
+			"items": {
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"op"
+				],
+				"description": "op の値と同じ名前の $defs に従う"
+			}
+		}
+	},
+	"required": [
+		"type",
+		"formatVersion",
+		"operations"
+	],
+	"additionalProperties": false,
+	"$defs": {
+		"CreateTable": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "CreateTable"
+				},
+				"table": {
+					"type": "string"
+				},
+				"data": {
+					"type": "object",
+					"description": "Table の内容。type、formatVersion、rows は省略できる"
+				},
+				"folder": {
+					"type": "string",
+					"description": "Tables/ からの相対パス"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"data"
+			],
+			"additionalProperties": false
+		},
+		"PutRows": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "PutRows"
+				},
+				"table": {
+					"type": "string"
+				},
+				"rows": {
+					"type": "array",
+					"items": {
+						"type": "object"
+					}
+				},
+				"mode": {
+					"enum": [
+						"upsert",
+						"insert",
+						"replace"
+					],
+					"default": "upsert"
+				},
+				"before": {
+					"type": [
+						"integer",
+						"null"
+					],
+					"minimum": 1
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"rows"
+			],
+			"additionalProperties": false
+		},
+		"SetCells": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "SetCells"
+				},
+				"table": {
+					"type": "string"
+				},
+				"values": {
+					"type": "object",
+					"minProperties": 1
+				},
+				"keys": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "array",
+						"minItems": 1
+					}
+				},
+				"rows": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "integer",
+						"minimum": 1
+					}
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"values"
+			],
+			"additionalProperties": false
+		},
+		"DuplicateTable": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "DuplicateTable"
+				},
+				"table": {
+					"type": "string"
+				},
+				"to": {
+					"type": "string"
+				},
+				"definitionOnly": {
+					"type": "boolean",
+					"default": false
+				},
+				"folder": {
+					"type": "string",
+					"description": "Tables/ からの相対パス"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"to"
+			],
+			"additionalProperties": false
+		},
+		"RenameTable": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "RenameTable"
+				},
+				"table": {
+					"type": "string"
+				},
+				"to": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"to"
+			],
+			"additionalProperties": false
+		},
+		"MoveTable": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "MoveTable"
+				},
+				"table": {
+					"type": "string"
+				},
+				"folder": {
+					"type": "string",
+					"description": "Tables/ からの相対パス"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"folder"
+			],
+			"additionalProperties": false
+		},
+		"DeleteTable": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "DeleteTable"
+				},
+				"table": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"op",
+				"table"
+			],
+			"additionalProperties": false
+		},
+		"SetTable": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "SetTable"
+				},
+				"table": {
+					"type": "string"
+				},
+				"values": {
+					"type": "object",
+					"minProperties": 1,
+					"properties": {
+						"displayName": {},
+						"description": {},
+						"obsolete": {},
+						"target": {},
+						"definition": {},
+						"rowMode": {},
+						"constants": {}
+					},
+					"additionalProperties": false,
+					"description": "変える項目だけを書く。null は項目を消す"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"values"
+			],
+			"additionalProperties": false
+		},
+		"AddColumn": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "AddColumn"
+				},
+				"table": {
+					"type": "string"
+				},
+				"column": {
+					"type": "object",
+					"description": "Table の columns の要素"
+				},
+				"before": {
+					"type": [
+						"string",
+						"null"
+					]
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"column"
+			],
+			"additionalProperties": false
+		},
+		"SetColumn": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "SetColumn"
+				},
+				"table": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"values": {
+					"type": "object",
+					"minProperties": 1,
+					"description": "変える項目だけを書く。null は項目を消す"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"name",
+				"values"
+			],
+			"additionalProperties": false
+		},
+		"RenameColumn": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "RenameColumn"
+				},
+				"table": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"to": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"name",
+				"to"
+			],
+			"additionalProperties": false
+		},
+		"MoveColumn": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "MoveColumn"
+				},
+				"table": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"before": {
+					"type": [
+						"string",
+						"null"
+					]
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"name",
+				"before"
+			],
+			"additionalProperties": false
+		},
+		"DeleteColumn": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "DeleteColumn"
+				},
+				"table": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"name"
+			],
+			"additionalProperties": false
+		},
+		"SetPrimaryKey": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "SetPrimaryKey"
+				},
+				"table": {
+					"type": "string"
+				},
+				"key": {
+					"type": [
+						"object",
+						"null"
+					],
+					"properties": {
+						"columns": {
+							"type": "array"
+						},
+						"unique": {
+							"type": "boolean"
+						}
+					},
+					"required": [
+						"columns"
+					],
+					"additionalProperties": false
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"key"
+			],
+			"additionalProperties": false
+		},
+		"SetSecondaryKey": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "SetSecondaryKey"
+				},
+				"table": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"key": {
+					"type": [
+						"object",
+						"null"
+					],
+					"properties": {
+						"columns": {
+							"type": "array"
+						},
+						"unique": {
+							"type": "boolean"
+						}
+					},
+					"required": [
+						"columns"
+					],
+					"additionalProperties": false
+				},
+				"to": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"name",
+				"key"
+			],
+			"additionalProperties": false
+		},
+		"MoveRows": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "MoveRows"
+				},
+				"table": {
+					"type": "string"
+				},
+				"before": {
+					"type": [
+						"integer",
+						"null"
+					],
+					"minimum": 1
+				},
+				"keys": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "array",
+						"minItems": 1
+					}
+				},
+				"rows": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "integer",
+						"minimum": 1
+					}
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"before"
+			],
+			"additionalProperties": false
+		},
+		"SortRows": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "SortRows"
+				},
+				"table": {
+					"type": "string"
+				},
+				"by": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "object",
+						"properties": {
+							"column": {
+								"type": "string"
+							},
+							"descending": {
+								"type": "boolean",
+								"default": false
+							}
+						},
+						"required": [
+							"column"
+						],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"by"
+			],
+			"additionalProperties": false
+		},
+		"DeleteRows": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "DeleteRows"
+				},
+				"table": {
+					"type": "string"
+				},
+				"keys": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "array",
+						"minItems": 1
+					}
+				},
+				"rows": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "integer",
+						"minimum": 1
+					}
+				}
+			},
+			"required": [
+				"op",
+				"table"
+			],
+			"additionalProperties": false
+		},
+		"DisableRows": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "DisableRows"
+				},
+				"table": {
+					"type": "string"
+				},
+				"keys": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "array",
+						"minItems": 1
+					}
+				},
+				"rows": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "integer",
+						"minimum": 1
+					}
+				}
+			},
+			"required": [
+				"op",
+				"table"
+			],
+			"additionalProperties": false
+		},
+		"EnableRows": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "EnableRows"
+				},
+				"table": {
+					"type": "string"
+				},
+				"keys": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "array",
+						"minItems": 1
+					}
+				},
+				"rows": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "integer",
+						"minimum": 1
+					}
+				}
+			},
+			"required": [
+				"op",
+				"table"
+			],
+			"additionalProperties": false
+		},
+		"ChangeKey": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "ChangeKey"
+				},
+				"table": {
+					"type": "string"
+				},
+				"from": {
+					"type": "array",
+					"minItems": 1
+				},
+				"to": {
+					"type": "array",
+					"minItems": 1
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"from",
+				"to"
+			],
+			"additionalProperties": false
+		}
+	}
+}

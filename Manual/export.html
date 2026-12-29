@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>保存と出力 - TableMaster マニュアル</title>
+	<link rel="icon" href="../table_master/gui/table_master.png">
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header>
+		<img src="../table_master/gui/table_master.png" alt="">
+		<strong>TableMaster</strong>
+		<span>マニュアル</span>
+	</header>
+	<div class="page">
+		<nav aria-label="目次">
+			<ul>
+				<li><a href="index.html">はじめに</a></li>
+				<li><a href="tutorial.html">はじめてのテーブル</a></li>
+				<li><a href="edit.html">データを編集する</a></li>
+				<li><a href="columns.html">カラムとリレーション</a></li>
+				<li><a href="export.html" aria-current="page">保存と出力</a></li>
+				<li><a href="ai.html">AI と作る</a></li>
+				<li><a href="trouble.html">困ったとき</a></li>
+				<li><a href="../ReleaseNote/index.html">リリースノート</a></li>
+			</ul>
+		</nav>
+		<main>
+			<h1>保存と出力</h1>
+			<h2 id="save">保存</h2>
+			<p><kbd>Ctrl</kbd> + <kbd>S</kbd> で、変更したすべてのテーブルをまとめて保存します。検査の問題があっても保存できます。</p>
+			<ul>
+				<li>「ファイル」の「保存履歴…」で、保存した内容を 1 世代ずつ戻せます。</li>
+				<li>保存していない変更は、10 分ごとに退避します。強制終了した場合は、次に開いたときに復元できます。間隔は「自動退避の間隔」で変えられます。</li>
+			</ul>
+			<h2 id="inspect">検査</h2>
+			<p>下の欄に、開いているテーブルの問題を示します。行をダブルクリックすると、該当するセルへ移ります。「プロジェクト全体」を選ぶと、すべてのテーブルを調べます。「エラー」が 1 つでもあれば、エクスポートできません。何も書き込まず、エラーの一覧を示します。</p>
+			<h2 id="export">エクスポート</h2>
+			<figure>
+				<a href="images/export.png"><img src="images/export.png" alt="クライアント用とサーバー用の出力先のフォルダと、圧縮するかを選ぶ画面"></a>
+				<figcaption>「ファイル」の「エクスポート…」</figcaption>
+			</figure>
+			<p>出力先ごとに、次の 4 つのファイルを作ります。</p>
+			<div class="table">
+				<table>
+					<thead>
+						<tr><th>ファイル</th><th>内容</th><th>ゲームに含める</th></tr>
+					</thead>
+					<tbody>
+						<tr><td><code>（プロジェクト名）.tmb</code></td><td>すべてのテーブルをまとめたデータ</td><td>含める</td></tr>
+						<tr><td><code>Schema.json</code></td><td>テーブル、カラム、キー、定数の定義</td><td>含めない</td></tr>
+						<tr><td><code>Format.md</code></td><td>データの形式の説明</td><td>含めない</td></tr>
+						<tr><td><code>Expected.json</code></td><td>正しく読み込めたかを確かめる値</td><td>含めない</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<div class="note">サーバー用だけのテーブルとカラムは、名前も値も、クライアント用のファイルに入りません。</div>
+			<h2 id="engine">ゲームで読み込む</h2>
+			<p>データの形式は、特定のゲームエンジンに依存しません。AI に、次のように頼んでください。</p>
+			<blockquote>このフォルダの Format.md と Schema.json を読み、.tmb を読み込んでキーで検索する C# のコードを、Unity 用に作ってください。作った後、Expected.json のすべての値と検索結果に一致することを確かめてください。</blockquote>
+			<p>カラムの型やキーを変えたときは、コードも作り直します。値だけを変えたときは、<code>.tmb</code> を置き換えるだけで済みます。</p>
+			<h2 id="localize">ローカライズ対象の文字列</h2>
+			<p>「ファイル」の「ローカライズ対象の一覧…」で、対象のカラムの文字列を、すべてのテーブルから集めて示します。コピーして、翻訳を管理するツールや表計算ソフトに貼り付けられます。</p>
+		</main>
+	</div>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>AI と作る - TableMaster マニュアル</title>
+	<link rel="icon" href="../table_master/gui/table_master.png">
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header>
+		<img src="../table_master/gui/table_master.png" alt="">
+		<strong>TableMaster</strong>
+		<span>マニュアル</span>
+	</header>
+	<div class="page">
+		<nav aria-label="目次">
+			<ul>
+				<li><a href="index.html">はじめに</a></li>
+				<li><a href="tutorial.html">はじめてのテーブル</a></li>
+				<li><a href="edit.html">データを編集する</a></li>
+				<li><a href="columns.html">カラムとリレーション</a></li>
+				<li><a href="export.html">保存と出力</a></li>
+				<li><a href="ai.html" aria-current="page">AI と作る</a></li>
+				<li><a href="trouble.html">困ったとき</a></li>
+				<li><a href="../ReleaseNote/index.html">リリースノート</a></li>
+			</ul>
+		</nav>
+		<main>
+			<h1>AI と作る</h1>
+			<p>コマンドを実行できる AI に、データの作成や調整を頼めます。TableMaster 自体に AI は入っていません。</p>
+			<h2 id="ask">頼み方</h2>
+			<blockquote>「（このフォルダの場所）\tm.bat」を使って、プロジェクトフォルダ「（プロジェクトフォルダの場所）」に、序盤の武器を 10 件加えてください。最初に「（このフォルダの場所）\documents\08-AiGuide.md」を読んでください。変更する作業は <code>work begin</code> と <code>work end</code> で囲み、終わったら <code>validate</code> で検査してください。</blockquote>
+			<p>数値の範囲、増え方、既存のデータとの釣り合いを伝えると、意図に近くなります。</p>
+			<h2 id="working">AI の作業中</h2>
+			<p>画面は開いたままで構いません。AI が作業を始めると画面が暗くなり、操作が止まります。終わると、変更した内容に変わります。</p>
+			<p>保存していない変更がある場合は、作業を始める前に、次の 3 つから選びます。90 秒の間に答えなければ、作業は始まりません。</p>
+			<ul>
+				<li>「保存して始める」は、変更を保存してから始めさせます。</li>
+				<li>「保存せずに始める」は、変更を退避してから始めさせます。退避した内容は「ファイル」の「自動復旧…」で開けます。</li>
+				<li>「始めさせない」は、AI に断りを返します。</li>
+			</ul>
+			<p>AI が途中で止まった場合は、5 分たつと画面が戻ります。待てないときは「強制解除」を押します。途中まで進んだ変更は残るため、「保存履歴…」で確かめてください。</p>
+			<h2 id="undo">AI の変更を戻す</h2>
+			<p>AI の変更も保存履歴に残ります。「ファイル」の「保存履歴…」で、1 世代ずつ戻せます。</p>
+		</main>
+	</div>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>カラムとリレーション - TableMaster マニュアル</title>
+	<link rel="icon" href="../table_master/gui/table_master.png">
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header>
+		<img src="../table_master/gui/table_master.png" alt="">
+		<strong>TableMaster</strong>
+		<span>マニュアル</span>
+	</header>
+	<div class="page">
+		<nav aria-label="目次">
+			<ul>
+				<li><a href="index.html">はじめに</a></li>
+				<li><a href="tutorial.html">はじめてのテーブル</a></li>
+				<li><a href="edit.html">データを編集する</a></li>
+				<li><a href="columns.html" aria-current="page">カラムとリレーション</a></li>
+				<li><a href="export.html">保存と出力</a></li>
+				<li><a href="ai.html">AI と作る</a></li>
+				<li><a href="trouble.html">困ったとき</a></li>
+				<li><a href="../ReleaseNote/index.html">リリースノート</a></li>
+			</ul>
+		</nav>
+		<main>
+			<h1>カラムとリレーション</h1>
+			<h2 id="system">システム行</h2>
+			<p>表の上の 6 行は、カラムの設定です。セルをダブルクリックすると、設定のポップアップが開きます。Enter か外側のクリックで確定し、Esc で取り消します。</p>
+			<div class="table">
+				<table>
+					<thead>
+						<tr><th>行</th><th>設定</th></tr>
+					</thead>
+					<tbody>
+						<tr><td>出力先</td><td>クライアント用、サーバー用、共用、出力しない。メモのように制作でだけ使うカラムは「出力しない」にする</td></tr>
+						<tr><td>キー</td><td>プライマリーキー、セカンダリーキー、値の重複を許すか</td></tr>
+						<tr><td>名前</td><td>プログラムで使う名前。使わなくなったカラムには、非推奨の理由を書ける</td></tr>
+						<tr><td>型</td><td>値の型、または参照先。null を許すか、配列にするか</td></tr>
+						<tr><td>検査</td><td>値の範囲、文字数の上限、既定値、ローカライズ対象</td></tr>
+						<tr><td>表示名</td><td>画面に示す名前と、カラムの説明</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<figure>
+				<a href="images/type.png"><img src="images/type.png" alt="型のポップアップ。参照先のテーブル、カラム、表示に使うカラムを選ぶ欄が並ぶ"></a>
+				<figcaption>「型」のポップアップ</figcaption>
+			</figure>
+			<h2 id="types">型</h2>
+			<div class="table">
+				<table>
+					<thead>
+						<tr><th>型</th><th>値</th></tr>
+					</thead>
+					<tbody>
+						<tr><td><code>bool</code></td><td>はい、いいえ</td></tr>
+						<tr><td><code>byte</code>、<code>sbyte</code>、<code>short</code>、<code>ushort</code>、<code>int</code>、<code>uint</code>、<code>long</code>、<code>ulong</code></td><td>整数。迷ったら <code>int</code></td></tr>
+						<tr><td><code>float</code>、<code>double</code></td><td>小数</td></tr>
+						<tr><td><code>char</code></td><td>1 文字</td></tr>
+						<tr><td><code>string</code></td><td>文字列</td></tr>
+						<tr><td>列挙子</td><td>定数として出力するテーブルの値</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<p>整数は、値が収まる最も小さい大きさで出力します。大きめの型を選んでも、データは大きくなりません。</p>
+			<h2 id="keys">キー</h2>
+			<ul>
+				<li><strong>プライマリーキー</strong>は、レコードを 1 件に決める値です。<code>id</code> などに付けます。</li>
+				<li><strong>セカンダリーキー</strong>は、別の値で速く探すためのものです。種別ごとの一覧などに使います。</li>
+				<li>複数のカラムを組み合わせて、1 つのキーにできます。</li>
+			</ul>
+			<h2 id="reference">参照</h2>
+			<p>カラムの型を「参照」にすると、ほかのテーブルのレコードを選んで入力できます。参照先のテーブルは、開かなくても自動で読み込みます。</p>
+			<ul>
+				<li>参照先にできるのは、重複を許さない、1 つのカラムだけのキーです。</li>
+				<li>参照先のキーの値やテーブルの名前を変えると、参照している側も合わせて変わります。</li>
+				<li>参照先がないときは、警告を付けて保存できます。エクスポートはできません。</li>
+			</ul>
+			<h2 id="enum">列挙子を作る</h2>
+			<p>「新しいテーブル…」で、種類に「列挙子（定数として出力）」を選びます。名前は、半角英字で始めます。番号は自動で付きます。ほかのテーブルのカラムでは、型に「列挙子」を選ぶと、このテーブルの値を選んで入力できます。見本の <code>ItemCategory</code> が例です。</p>
+			<h2 id="share">同じ形のテーブルを作る</h2>
+			<p>「新しいテーブル…」の種類で「ほかのテーブルと同じ定義」を選ぶと、カラムとキーが共有元と常に同じになります。見本では、倉庫が持ち物の定義を使っています。</p>
+		</main>
+	</div>
+</body>
+</html>

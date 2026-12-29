@@ -1,0 +1,446 @@
+"""操作列。documents/03-CliSpecification.md 第 4 章に従う。"""
+
+import copy
+import re
+
+from ..adapters import json_io
+from ..adapters.project import TABLES
+from ..core import records, selection, types
+from ..core.forms import DISABLED
+from ..core.problem import Problem, Problems
+from ..core.tables import NAME, SHARED
+
+FOLDER = re.compile(r"(?![. ])[^\\/:*?\"<>|\x00-\x1f]+(?<![. ])")
+
+
+def wrong(text, **place):
+    return Problem("INVALID_VALUE", text, **place)
+
+
+def read(raw):
+    """操作列の JSON を読む。"""
+    problems = []
+    data = json_io.load(raw, "Operations", "INVALID_VALUE", problems.append)
+    if problems:
+        raise Problems(problems)
+    for number, item in enumerate(data["operations"]):
+        if item["op"] not in OPERATIONS:
+            raise wrong(f"{item['op']} という操作はありません。", operation=number, value=item["op"])
+        json_io.check_part("Operations", item["op"], item, lambda p: problems.append(at(p, number)))
+    if problems:
+        raise Problems(problems)
+    return data["operations"]
+
+
+def at(problem, number):
+    problem.place = dict(operation=number) | problem.place
+    return problem
+
+
+def apply(edit, items):
+    for number, item in enumerate(items):
+        try:
+            run(edit, item)
+        except Problems as exc:
+            raise Problems([at(p, number) for p in exc.items]) from None
+        except Problem as exc:
+            raise at(exc, number) from None
+
+
+def run(edit, item):
+    OPERATIONS[item["op"]](edit, **{k: v for k, v in item.items() if k != "op"})
+
+
+# ---- テーブル
+
+
+def fresh(edit, name):
+    """新しく使うテーブルの名前。"""
+    if not NAME.fullmatch(name):
+        raise wrong("テーブル名は、英字で始まる半角英数字と _ の 64 文字以内にしてください。", value=name)
+    for each in (*edit.catalog.tables, *edit.catalog.broken):
+        if each.lower() == name.lower():
+            raise Problem("DUPLICATE_NAME", f"{each} というテーブルがすでにあります。", table=each)
+    return name
+
+
+def locate(edit, name, folder):
+    """テーブルを置くファイル。大文字と小文字だけが違うフォルダがあれば、その名前に合わせる。"""
+    parts = folder.split("/") if folder else []
+    if not all(FOLDER.fullmatch(p) for p in parts):
+        raise wrong(f"フォルダは、{TABLES}/ からの相対パスで指定してください。{folder}", value=folder)
+    known = {}
+    for file in (*edit.files, *(t.file for t in edit.catalog.tables.values())):
+        while "/" in file:
+            file = file.rpartition("/")[0]
+            known.setdefault(file.lower(), file)
+    path = TABLES
+    for part in parts:
+        path = known.get(f"{path}/{part}".lower(), f"{path}/{part}")
+    return f"{path}/{name}.json"
+
+
+def folder_of(table):
+    return table.file.rpartition("/")[0].removeprefix(TABLES).lstrip("/")
+
+
+def create_table(edit, table, data, folder=""):
+    file = locate(edit, fresh(edit, table), folder)
+    # 種類、版、レコードは省略できるようにする
+    rows = data.get("rows", [])
+    if not isinstance(rows, list):
+        raise wrong("rows は、レコードの配列にしてください。", table=table)
+    edit.create(table, file, edit.checked(table, dict(type="Table", formatVersion=1) | data), rows)
+
+
+def duplicate_table(edit, table, to, definitionOnly=False, folder=None):
+    source = edit.table(table)
+    file = locate(edit, fresh(edit, to), folder_of(source) if folder is None else folder)
+    data, rows = copy.deepcopy(source.data), [] if definitionOnly else copy.deepcopy(source.rows)
+    for column in data.get("columns", ()):
+        # 自分自身への参照は、複製した側でも自分自身への参照とする
+        if column.get("reference", {}).get("table") == table:
+            column["reference"]["table"] = to
+    edit.create(to, file, data, rows)
+
+
+def rename_table(edit, table, to):
+    source = edit.known(table)
+    if to.lower() == table.lower():
+        raise wrong("大文字と小文字だけが違う名前には変えられません。" if to != table else "今の名前と同じです。", table=table, value=to)
+    fresh(edit, to)
+    heads = edit.linked(lambda r: r | dict(table=to) if r["table"] == table else None)
+    heads = {n: (file, data | dict(definition=to) if data.get("definition") == table else data) for n, (file, data) in heads.items()}
+    data = heads.pop(table)[1]
+    edit.redefine(heads | {to: (locate(edit, to, folder_of(source)), data)}, renamed={table: to})
+
+
+def move_table(edit, table, folder):
+    source = edit.known(table)
+    edit.redefine(edit.heads() | {table: (locate(edit, table, folder), source.data)})
+
+
+def delete_table(edit, table):
+    edit.remove(table)
+
+
+def merged(data, values):
+    """変える項目だけを反映した複製。null の項目は消す。"""
+    return {k: v for k, v in (data | values).items() if v is not None}
+
+
+def set_table(edit, table, values):
+    source = edit.known(table)
+    data = dict(source.data)
+    if "definition" in data and "definition" in values and values["definition"] is None and source.source:
+        # 共有をやめたら、共有元の定義を複製して持つ
+        data |= {k: copy.deepcopy(source.source.data[k]) for k in SHARED if k in source.source.data}
+    elif values.get("definition") is not None:
+        data = {k: v for k, v in data.items() if k not in SHARED}
+    edit.define(table, merged(data, values))
+
+
+# ---- カラムとキー
+
+
+def owned(edit, table):
+    """カラムとキーを変えるテーブル。"""
+    found = edit.known(table)
+    if "definition" in found.data:
+        raise wrong(f"{table} は {found.data['definition']} の定義を共有しているため、カラムとキーを変えられません。共有元を変えてください。", table=table)
+    return found
+
+
+def column_place(table, name):
+    for number, column in enumerate(table.data.get("columns", ())):
+        if column["name"] == name:
+            return number
+    raise Problem("UNKNOWN_COLUMN", f"{table.name} に {name} というカラムはありません。", table=table.name, value=name)
+
+
+def fresh_column(table, name, old=None):
+    for column in table.columns:
+        if column.name.lower() == str(name).lower() and column.name != old:
+            raise Problem("DUPLICATE_NAME", f"{table.name} に {column.name} というカラムがすでにあります。", table=table.name, column=column.name)
+
+
+def redefine_columns(edit, table, columns):
+    edit.define(table.name, table.data | dict(columns=columns))
+
+
+def reduce(edit, table, data):
+    """参照先がなくなるかもしれない定義に入れ替える。"""
+    edit.cut(edit.heads() | {table.name: (table.file, edit.checked(table.name, data))}, edit.family(table.name))
+
+
+def add_column(edit, table, column, before=None):
+    table = owned(edit, table)
+    columns = list(table.data.get("columns", ()))
+    fresh_column(table, column.get("name"))
+    columns.insert(len(columns) if before is None else column_place(table, before), column)
+    redefine_columns(edit, table, columns)
+
+
+def set_column(edit, table, name, values):
+    table = owned(edit, table)
+    place = column_place(table, name)
+    if "name" in values:
+        raise wrong("カラムの名前は、RenameColumn で変えてください。", table=table.name, column=name)
+    columns, values = list(table.data["columns"]), dict(values)
+    # 型と参照先は、どちらか一方だけを持つ
+    if values.get("reference") is not None:
+        values.setdefault("type", None)
+    elif values.get("type") is not None:
+        values.setdefault("reference", None)
+    elif "reference" in values and "reference" in columns[place]:
+        values["type"] = table.columns[place].type
+    columns[place] = merged(columns[place], values)
+    redefine_columns(edit, table, columns)
+
+
+def rename_column(edit, table, name, to):
+    table = owned(edit, table)
+    column_place(table, name)
+    if name == to:
+        raise wrong("今の名前と同じです。", table=table.name, column=name)
+    fresh_column(table, to, name)
+    family, renamed = edit.family(table.name), lambda n: to if n == name else n
+
+    def change(reference):
+        if reference["table"] in family and name in (reference["column"], reference.get("display")):
+            return reference | {k: renamed(reference[k]) for k in ("column", "display") if k in reference}
+    heads = edit.linked(change)
+    file, data = heads[table.name]
+    data = dict(data, columns=[c | dict(name=renamed(c["name"])) for c in data["columns"]])
+    if "constants" in data:
+        data["constants"] = {k: renamed(v) for k, v in data["constants"].items()}
+    if "primaryKey" in data:
+        data["primaryKey"] = data["primaryKey"] | dict(columns=[*map(renamed, data["primaryKey"]["columns"])])
+    if "secondaryKeys" in data:
+        data["secondaryKeys"] = [k | dict(columns=[*map(renamed, k["columns"])]) for k in data["secondaryKeys"]]
+    edit.redefine(heads | {table.name: (file, edit.checked(table.name, data))}, columns=(family, name, to))
+
+
+def move_column(edit, table, name, before):
+    table = owned(edit, table)
+    columns = list(table.data.get("columns", ()))
+    item = columns[column_place(table, name)]
+    if before is not None:
+        column_place(table, before)
+    if before == name:
+        return
+    columns.remove(item)
+    columns.insert(len(columns) if before is None else [c["name"] for c in columns].index(before), item)
+    redefine_columns(edit, table, columns)
+
+
+def delete_column(edit, table, name):
+    table = owned(edit, table)
+    place = column_place(table, name)
+    edit.confirm(f"{table.name}.{name} を削除します。", table=table.name, column=name)
+    reduce(edit, table, table.data | dict(columns=[c for n, c in enumerate(table.data["columns"]) if n != place]))
+
+
+def set_primary_key(edit, table, key):
+    table = owned(edit, table)
+    reduce(edit, table, merged(table.data, dict(primaryKey=key)))
+
+
+def set_secondary_key(edit, table, name, key, to=None):
+    table = owned(edit, table)
+    keys = list(table.data.get("secondaryKeys", ()))
+    place = next((n for n, k in enumerate(keys) if k["name"] == name), None)
+    if place is None and (key is None or to is not None):
+        raise wrong(f"{table.name} に {name} というセカンダリーキーはありません。", table=table.name, value=name)
+    if key is None:
+        if to is not None:
+            raise wrong("キーを消す場合は、to を指定できません。", table=table.name, value=name)
+        del keys[place]
+    else:
+        new = name if to is None else to
+        for number, other in enumerate(keys):
+            if number != place and other["name"].lower() == new.lower():
+                raise Problem("DUPLICATE_NAME", f"{table.name} に {other['name']} というキーがすでにあります。", table=table.name, value=new)
+        keys[len(keys) if place is None else place:len(keys) if place is None else place + 1] = [dict(name=new) | key]
+    reduce(edit, table, table.data | dict(secondaryKeys=keys))
+
+
+# ---- レコード
+
+
+def put_rows(edit, table, rows, mode="upsert", before=None):
+    table = edit.table(table)
+    if mode == "replace" and before is not None:
+        raise wrong("replace では、before を指定できません。")
+    problems = []
+    items = records.read(table, rows, problems.append)
+    if problems:
+        raise Problems(problems)
+    # 書かれていない項目と、空欄にする項目を区別する
+    updates = [{name: item.get(name) for name in table.column if name in raw}
+               | ({DISABLED: item.get(DISABLED)} if DISABLED in raw else {}) for raw, item in zip(rows, items)]
+    place = _position(table, before)
+    key = table.primary if table.primary and table.primary.unique else None
+    if mode == "upsert" and not key:
+        raise wrong(f"{table.name} にはユニークなプライマリーキーがないため、upsert は使えません。insert か replace を使ってください。", table=table.name)
+    found = {}
+    if key:
+        existing = {records.key_values(table, key, row): row for row in reversed(table.rows)} if mode != "replace" else {}
+        seen = {}
+        for number, item in enumerate(items):
+            values = records.key_values(table, key, item)
+            if values is None:
+                if mode == "upsert" and not (table.constants and key.columns == (table.constants["value"],)):
+                    raise wrong(f"プライマリーキー {'、'.join(key.columns)} の値がありません。", table=table.name, row=number + 1)
+                continue
+            if values in seen:
+                raise Problem("DUPLICATE_KEY", f"入力の {seen[values]} 件目と {number + 1} 件目のキーが同じです。",
+                              table=table.name, row=number + 1, key=list(values))
+            seen[values] = number + 1
+            if values in existing:
+                if mode == "insert":
+                    raise Problem("DUPLICATE_KEY", f"キーが {'、'.join(map(str, values))} のレコードは、すでにあります。",
+                                  table=table.name, row=number + 1, key=list(values))
+                found[number] = existing[values]
+    new = [item for number, item in enumerate(items) if number not in found]
+    if mode == "replace":
+        old = table.rows
+        if old == items:
+            return
+        if old:
+            edit.confirm(f"{table.name} の既存の {len(old)} 件を、{len(items)} 件に置き換えます。", table=table.name, value=len(old))
+        edit.arrange_rows(table, [])
+        edit.mark(table, *old)
+        place = 0
+    if new:
+        edit.arrange_rows(table, table.rows[:place] + new + table.rows[place:])
+    if new:
+        edit.mark(table, *new)
+        edit.number(table, new)
+    edit.update(table, [(row, updates[number]) for number, row in found.items()])
+
+
+def _position(table, before):
+    """1 始まりの行番号を、差し込む位置に直す。"""
+    if before is None:
+        return len(table.rows)
+    if not 1 <= before <= len(table.rows) + 1:
+        raise wrong(f"{before} 行目はありません。{table.name} は {len(table.rows)} 行です。", table=table.name, value=before)
+    return before - 1
+
+
+def select(edit, table, keys, rows):
+    """キーか行番号の配列で指定されたレコードの、0 始まりの番号。"""
+    if (keys is None) == (rows is None):
+        raise wrong("keys と rows のどちらか一方を指定してください。", table=table.name)
+    if rows is not None:
+        for number in rows:
+            if number > len(table.rows):
+                raise wrong(f"{number} 行目はありません。{table.name} は {len(table.rows)} 行です。", table=table.name, value=number)
+        return [n - 1 for n in dict.fromkeys(rows)]
+    return edit.find(table, [read_key(table, item) for item in keys])
+
+
+def read_key(table, item):
+    """キーの値の配列を検査し、組にする。"""
+    key = table.primary
+    if not key or not key.unique:
+        raise wrong(f"{table.name} には、ユニークなプライマリーキーがありません。rows で指定してください。", table=table.name)
+    if len(item) != len(key.columns):
+        raise wrong(f"キーは、{'、'.join(key.columns)} の順の配列で指定してください。", table=table.name, value=item)
+    try:
+        return tuple(types.CHECKS[table.column[n].type](v) for n, v in zip(key.columns, item))
+    except ValueError as exc:
+        raise wrong(f"キーの値が型に合いません。{exc}。", table=table.name, value=item) from None
+
+
+def set_cells(edit, table, values, keys=None, rows=None):
+    table = edit.table(table)
+    assign(edit, table, select(edit, table, keys, rows), values)
+
+
+def assign(edit, table, numbers, values):
+    """選んだレコードの値を変える。values の名前には、配列の要素（name[0]）も使える。"""
+    whole, elements = {}, {}
+    for label, value in values.items():
+        name, index = selection.read_label(table, label)
+        if index is None:
+            whole[name] = value
+        else:
+            elements.setdefault(name, {})[index] = value
+    if both := whole.keys() & elements.keys():
+        raise wrong(f"{both.pop()} の全体と要素を、同時に指定することはできません。", table=table.name)
+    updates, problems = [], []
+    for number in numbers:
+        row, new = table.rows[number], dict(whole)
+        for name, parts in elements.items():
+            column = table.column[name]
+            new[name] = [parts.get(i, v) for i, v in records.cells(column, row)]
+        read = records.read(table, [new], problems.append)[0]
+        for problem in problems:
+            problem.place["row"] = number + 1
+        if problems:
+            raise Problems(problems)
+        updates.append((row, {name: read.get(name) for name in new}))
+    edit.update(table, updates)
+
+
+def move_rows(edit, table, before, keys=None, rows=None):
+    """選んだレコードを、今の順番のまま、before の行の前へ移す。"""
+    table = edit.table(table)
+    numbers, place = set(select(edit, table, keys, rows)), _position(table, before)
+    moved = [row for n, row in enumerate(table.rows) if n in numbers]
+    head, tail = ([row for n, row in enumerate(table.rows) if n not in numbers and (n < place) == first] for first in (True, False))
+    edit.arrange_rows(table, head + moved + tail)
+
+
+def sort_rows(edit, table, by):
+    """既定値を補った値で並べ替える。同じ値の順番は変えず、空欄は、昇順でも降順でも末尾に置く。"""
+    table = edit.table(table)
+    rows = list(table.rows)
+    for item in reversed(by):
+        column = table.column[(table.source or table).data["columns"][column_place(table.source or table, item["column"])]["name"]]
+        if column.length:
+            raise wrong("配列のカラムでは並べ替えられません。", table=table.name, column=column.name)
+        filled = [row for row in rows if records.effective(column, row) is not None]
+        blank = [row for row in rows if records.effective(column, row) is None]
+        filled.sort(key=lambda row: records.effective(column, row), reverse=item.get("descending", False))
+        rows = filled + blank
+    edit.arrange_rows(table, rows)
+
+
+def delete_rows(edit, table, keys=None, rows=None):
+    table = edit.table(table)
+    edit.delete_rows(table, select(edit, table, keys, rows))
+
+
+def switch_rows(edit, table, numbers, enabled):
+    edit.update(table, [(table.rows[n], {DISABLED: None if enabled else True}) for n in numbers])
+
+
+def disable_rows(edit, table, keys=None, rows=None):
+    table = edit.table(table)
+    switch_rows(edit, table, select(edit, table, keys, rows), False)
+
+
+def enable_rows(edit, table, keys=None, rows=None):
+    table = edit.table(table)
+    switch_rows(edit, table, select(edit, table, keys, rows), True)
+
+
+def change_key(edit, table, to, **options):
+    table = edit.table(table)
+    old, new = read_key(table, options["from"]), read_key(table, to)
+    number = edit.find(table, [old])[0]
+    if old == new:
+        return
+    if any(records.key_values(table, table.primary, row) == new for row in table.rows):
+        raise Problem("DUPLICATE_KEY", f"キーが {'、'.join(map(str, new))} のレコードは、すでにあります。", table=table.name, key=list(new))
+    edit.update(table, [(table.rows[number], dict(zip(table.primary.columns, new)))])
+
+
+OPERATIONS = dict(
+    CreateTable=create_table, DuplicateTable=duplicate_table, RenameTable=rename_table, MoveTable=move_table, DeleteTable=delete_table,
+    SetTable=set_table, AddColumn=add_column, SetColumn=set_column, RenameColumn=rename_column, MoveColumn=move_column,
+    DeleteColumn=delete_column, SetPrimaryKey=set_primary_key, SetSecondaryKey=set_secondary_key, PutRows=put_rows, SetCells=set_cells,
+    MoveRows=move_rows, SortRows=sort_rows, DeleteRows=delete_rows, DisableRows=disable_rows, EnableRows=enable_rows, ChangeKey=change_key)

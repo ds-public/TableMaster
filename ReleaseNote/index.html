@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>リリースノート - TableMaster</title>
+	<link rel="icon" href="../table_master/gui/table_master.png">
+	<link rel="stylesheet" href="../Manual/style.css">
+	<style>
+		.notes {
+			max-width: 50rem;
+			margin: 0 auto;
+		}
+
+		time {
+			color: var(--weak);
+		}
+	</style>
+</head>
+<body>
+	<header>
+		<img src="../table_master/gui/table_master.png" alt="">
+		<strong>TableMaster</strong>
+		<span>リリースノート</span>
+	</header>
+	<main class="notes">
+		<h1>リリースノート</h1>
+		<!-- 新しい更新を上に加える。同じ版の同じ日付は 1 つにまとめ、時刻は書かない。版を上げる指示がなければ、最も新しい版の下に加える -->
+		<h2>Version 0.1.0</h2>
+		<article>
+			<time datetime="2026-12-29">2026/12/29</time>
+			<ul>
+				<li>最初の版です。テーブルの<a href="../Manual/edit.html">編集</a>、<a href="../Manual/columns.html">カラムとリレーションの設定</a>、検査、<a href="../Manual/export.html">エクスポート</a>を、画面とコマンドのどちらでも行えます。</li>
+				<li><a href="../Manual/ai.html">AI の作業中</a>は、画面の操作を止めます。</li>
+				<li>見本のプロジェクト <a href="../Manual/index.html#sample"><code>Samples/Adventure</code></a> を付けました。</li>
+			</ul>
+			<h3>未確認の事項</h3>
+			<ul>
+				<li>出力したデータは、.NET と Python のプログラムで読み込めることを確かめました。Unity、Unreal Engine、Godot の中では確かめていません。</li>
+			</ul>
+		</article>
+	</main>
+</body>
+</html>

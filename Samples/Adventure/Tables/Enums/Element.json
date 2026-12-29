@@ -1,0 +1,22 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"displayName": "属性",
+	"description": "攻撃と防御の属性",
+	"constants": { "name": "name", "value": "id" },
+	"columns": [
+		{ "name": "id", "type": "int", "displayName": "値" },
+		{ "name": "name", "type": "string", "displayName": "識別名" },
+		{ "name": "display_name", "type": "string", "target": "client", "localize": true, "displayName": "表示名" }
+	],
+	"primaryKey": { "columns": [ "id" ] },
+	"secondaryKeys": [
+		{ "name": "by_name", "columns": [ "name" ], "unique": true }
+	],
+	"rows": [
+		{ "id": 0, "name": "None", "display_name": "無" },
+		{ "id": 1, "name": "Fire", "display_name": "火" },
+		{ "id": 2, "name": "Water", "display_name": "水" },
+		{ "id": 3, "name": "Wind", "display_name": "風" }
+	]
+}

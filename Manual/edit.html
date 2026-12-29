@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>データを編集する - TableMaster マニュアル</title>
+	<link rel="icon" href="../table_master/gui/table_master.png">
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header>
+		<img src="../table_master/gui/table_master.png" alt="">
+		<strong>TableMaster</strong>
+		<span>マニュアル</span>
+	</header>
+	<div class="page">
+		<nav aria-label="目次">
+			<ul>
+				<li><a href="index.html">はじめに</a></li>
+				<li><a href="tutorial.html">はじめてのテーブル</a></li>
+				<li><a href="edit.html" aria-current="page">データを編集する</a></li>
+				<li><a href="columns.html">カラムとリレーション</a></li>
+				<li><a href="export.html">保存と出力</a></li>
+				<li><a href="ai.html">AI と作る</a></li>
+				<li><a href="trouble.html">困ったとき</a></li>
+				<li><a href="../ReleaseNote/index.html">リリースノート</a></li>
+			</ul>
+		</nav>
+		<main>
+			<h1>データを編集する</h1>
+			<p>範囲の選択、コピー、貼り付け、検索などは、Excel と同じキーで操作します。</p>
+			<h2 id="input">入力</h2>
+			<ul>
+				<li>文字を打つと上書き、<kbd>F2</kbd> かダブルクリックで続きを編集します。<kbd>Enter</kbd> で下、<kbd>Tab</kbd> で右へ移ります。</li>
+				<li>型に合わない値は確定できません。</li>
+				<li>表の最後の <code>+</code> の行に入力すると、新しいレコードになります。</li>
+				<li>薄い文字は、空欄に使われる既定値です。</li>
+				<li>長さ 0 の文字列は <code>""</code> と入力します。</li>
+				<li><code>bool</code> のセルは、クリックかスペースで切り替えます。</li>
+			</ul>
+			<h2 id="keys">キーの一覧</h2>
+			<div class="table">
+				<table>
+					<thead>
+						<tr><th>キー</th><th>操作</th></tr>
+					</thead>
+					<tbody>
+						<tr><td><kbd>Ctrl + S</kbd></td><td>すべてのテーブルを保存する</td></tr>
+						<tr><td><kbd>Ctrl + Z</kbd>、<kbd>Ctrl + Y</kbd></td><td>元に戻す、やり直す</td></tr>
+						<tr><td><kbd>Ctrl + C</kbd>、<kbd>Ctrl + X</kbd>、<kbd>Ctrl + V</kbd></td><td>コピー、切り取り、貼り付け。Excel と受け渡せる</td></tr>
+						<tr><td><kbd>Ctrl + F</kbd>、<kbd>Ctrl + H</kbd></td><td>検索、置換</td></tr>
+						<tr><td><kbd>Ctrl + D</kbd></td><td>範囲の最初の行の値を、下の行へ写す</td></tr>
+						<tr><td><kbd>Ctrl + +</kbd>、<kbd>Ctrl + -</kbd></td><td>行を挿入する、削除する</td></tr>
+						<tr><td><kbd>Alt + Enter</kbd></td><td>セルの中で改行する</td></tr>
+						<tr><td><kbd>Alt + ↓</kbd></td><td>参照の候補を開く</td></tr>
+						<tr><td><kbd>F12</kbd>、<kbd>Shift + F12</kbd></td><td>参照先を開く、参照元を一覧する</td></tr>
+						<tr><td><kbd>Ctrl + N</kbd></td><td>新しいテーブルを作る</td></tr>
+						<tr><td><kbd>Ctrl + E</kbd></td><td>エクスポートの画面を開く</td></tr>
+						<tr><td><kbd>F5</kbd></td><td>保存済みの内容を読み直す</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<div class="note">貼り付ける値に型に合わないものが 1 つでもあれば、全体を貼り付けません。</div>
+			<h2 id="disable">レコードを無効にする</h2>
+			<p>行番号の右のチェックを外すと、レコードを残したまま、出力から除けます。無効なレコードを参照すると、参照切れとして扱います。「無効な行を隠す」で、表から隠せます。</p>
+			<h2 id="sort">並べ替えと絞り込み</h2>
+			<p>表示名のセルの右端の印から設定します。見た目だけが変わり、保存する順番は変わりません。保存する順番を変えるには、行番号をドラッグするか、「この順番で並べ替えを確定」を押します。</p>
+			<h2 id="sequence">連番を入れる</h2>
+			<p>範囲を選び、「編集」の「連番を入力…」で、開始値と間隔を決めます。値は 1 回だけ書き込み、後から振り直しません。</p>
+			<h2 id="single">1 行だけのテーブル</h2>
+			<p>初期設定のように 1 件だけのデータは、「新しいテーブル…」の種類で「1 行だけ」を選ぶと、カラムを縦に並べて編集できます。</p>
+			<figure>
+				<a href="images/single.png"><img src="images/single.png" alt="カラムが縦に並び、名前の右に値、型、検査が示されている"></a>
+				<figcaption>見本の InitialPlayer</figcaption>
+			</figure>
+		</main>
+	</div>
+</body>
+</html>

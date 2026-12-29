@@ -1,0 +1,8 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"displayName": "倉庫",
+	"description": "持ち物と同じ形を使う",
+	"definition": "InventoryItem",
+	"rows": []
+}

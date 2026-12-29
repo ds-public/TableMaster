@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>はじめてのテーブル - TableMaster マニュアル</title>
+	<link rel="icon" href="../table_master/gui/table_master.png">
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header>
+		<img src="../table_master/gui/table_master.png" alt="">
+		<strong>TableMaster</strong>
+		<span>マニュアル</span>
+	</header>
+	<div class="page">
+		<nav aria-label="目次">
+			<ul>
+				<li><a href="index.html">はじめに</a></li>
+				<li><a href="tutorial.html" aria-current="page">はじめてのテーブル</a></li>
+				<li><a href="edit.html">データを編集する</a></li>
+				<li><a href="columns.html">カラムとリレーション</a></li>
+				<li><a href="export.html">保存と出力</a></li>
+				<li><a href="ai.html">AI と作る</a></li>
+				<li><a href="trouble.html">困ったとき</a></li>
+				<li><a href="../ReleaseNote/index.html">リリースノート</a></li>
+			</ul>
+		</nav>
+		<main>
+			<h1>はじめてのテーブル</h1>
+			<p>アイテムの種別とアイテムの 2 つのテーブルを作り、つないで、出力するまでの手順です。</p>
+			<h2 id="project">1. プロジェクトを作る</h2>
+			<ol>
+				<li><code>tm-gui.bat</code> を開き、「新規にプロジェクトを作成する」を押します。</li>
+				<li>作る場所、プロジェクト名、フォルダ名を入力し、「プロジェクト作成」を押します。</li>
+			</ol>
+			<h2 id="category">2. 種別のテーブルを作る</h2>
+			<ol>
+				<li>「テーブル」の「新しいテーブル…」を選び、名前を <code>ItemCategory</code>、表示名を「アイテム種別」、種類を「列挙子（定数として出力）」とします。</li>
+				<li>表の最後の、行番号が <code>+</code> の行で、「名前」のセルに <code>Goods</code> と入力します。「値」の番号は自動で付きます。</li>
+				<li>同じように、次の行に <code>Equipment</code> と入力します。</li>
+			</ol>
+			<h2 id="item">3. アイテムのテーブルを作る</h2>
+			<ol>
+				<li>「新しいテーブル…」で <code>Item</code> を作ります。種類は「複数の行」のままにします。番号を入れる <code>id</code> のカラムが、はじめから付いています。</li>
+				<li>「カラム」の「カラムを追加…」で、<code>name</code>（型は <code>string</code>）と <code>price</code>（型は <code>int</code>）を加えます。</li>
+				<li>カラム <code>category</code> を加えます。型は「列挙子」、テーブルは <code>ItemCategory</code> を選びます。</li>
+				<li><code>+</code> の行に、番号、名前、価格を入力します。</li>
+				<li><code>category</code> のセルで文字を打つと、種別の候補が出ます。↓ で選び、Enter で確定します。</li>
+			</ol>
+			<figure>
+				<a href="images/choices.png"><img src="images/choices.png" alt="参照のセルの下に、キーと名前の候補が並ぶ"></a>
+				<figcaption>候補は、キーと表示のどちらでも絞り込める</figcaption>
+			</figure>
+			<h2 id="check">4. 範囲を決める</h2>
+			<p><code>price</code> の「検査」のセルをダブルクリックし、最小を 0、最大を 9999 とします。範囲の外の値を入れると、セルに印が付き、下の「検査の結果」に理由が出ます。</p>
+			<h2 id="output">5. 保存して出力する</h2>
+			<ol>
+				<li><kbd>Ctrl</kbd> + <kbd>S</kbd> で保存します。</li>
+				<li><kbd>Ctrl</kbd> + <kbd>E</kbd> でエクスポートの画面を開き、「エクスポート」を押します。</li>
+				<li>プロジェクトの <code>Output</code> に、クライアント用とサーバー用のデータができます。</li>
+			</ol>
+			<p>続きは、<a href="edit.html">データを編集する</a>と<a href="columns.html">カラムとリレーション</a>にあります。</p>
+		</main>
+	</div>
+</body>
+</html>

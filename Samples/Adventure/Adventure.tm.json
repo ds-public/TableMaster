@@ -1,0 +1,6 @@
+{
+	"type": "TableProject",
+	"formatVersion": 1,
+	"displayName": "冒険の見本",
+	"description": "アイテム、武器、敵、プレイヤーの初期値を持つ、小さな RPG のデータ"
+}

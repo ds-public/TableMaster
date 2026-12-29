@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>はじめに - TableMaster マニュアル</title>
+	<link rel="icon" href="../table_master/gui/table_master.png">
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header>
+		<img src="../table_master/gui/table_master.png" alt="">
+		<strong>TableMaster</strong>
+		<span>マニュアル</span>
+	</header>
+	<div class="page">
+		<nav aria-label="目次">
+			<ul>
+				<li><a href="index.html" aria-current="page">はじめに</a></li>
+				<li><a href="tutorial.html">はじめてのテーブル</a></li>
+				<li><a href="edit.html">データを編集する</a></li>
+				<li><a href="columns.html">カラムとリレーション</a></li>
+				<li><a href="export.html">保存と出力</a></li>
+				<li><a href="ai.html">AI と作る</a></li>
+				<li><a href="trouble.html">困ったとき</a></li>
+				<li><a href="../ReleaseNote/index.html">リリースノート</a></li>
+			</ul>
+		</nav>
+		<main>
+			<h1>はじめに</h1>
+			<p>TableMaster は、ゲームのアイテムや敵、設定値などの表（テーブル）を作り、ゲームで読み込めるデータに出力するツールです。画面での操作と AI 向けのコマンドは、同じ制作データを扱います。</p>
+			<figure>
+				<a href="images/window.png"><img src="images/window.png" alt="主画面。左にテーブルの一覧、中央に表、下に検査の結果が並ぶ"></a>
+				<figcaption>主画面。見本の Adventure を開いたところ</figcaption>
+			</figure>
+			<p>ゲームの中でデータを読み込むプログラムは含みません。出力には形式の説明と照合用のデータが付くため、それを AI に渡して、使うゲームエンジンに合ったものを作ってください。</p>
+			<h2 id="setup">導入</h2>
+			<p>必要なものは、Windows 11、Python 3.15 以上、インターネット接続です。</p>
+			<ol>
+				<li><a href="https://www.python.org/">Python</a> を導入し、PATH に登録します。</li>
+				<li>このツールのフォルダにある <code>setup.bat</code> をダブルクリックします。このフォルダの中だけに、必要なライブラリを導入します。</li>
+			</ol>
+			<p>フォルダを移動した場合と、Python を更新した場合は、<code>setup.bat</code> をもう一度実行してください。</p>
+			<h2 id="start">起動</h2>
+			<p><code>tm-gui.bat</code> をダブルクリックし、プロジェクトを選びます。プロジェクトは、テーブルをまとめて入れるフォルダです。最近開いたものは、リストから選べます。</p>
+			<h2 id="sample">見本で試す</h2>
+			<p><code>Samples</code> の中の <code>Adventure</code> フォルダを別の場所へコピーし、「リストに無い既存のプロジェクトフォルダを選ぶ」で、コピーの中の <code>Adventure.tm.json</code> を選びます。小さな RPG のデータが入っています。</p>
+			<h2 id="words">用語</h2>
+			<div class="table">
+				<table>
+					<thead>
+						<tr><th>用語</th><th>意味</th></tr>
+					</thead>
+					<tbody>
+						<tr><td>テーブル</td><td>1 つの表。1 つのファイルに保存する</td></tr>
+						<tr><td>レコード</td><td>表の 1 行。1 つのアイテムや敵を表す</td></tr>
+						<tr><td>カラム</td><td>表の 1 列。型と検査の条件を持つ。<a href="columns.html">カラムとリレーション</a></td></tr>
+						<tr><td>システム行</td><td>表の上に固定した 6 行。カラムの設定を示す。<a href="columns.html#system">システム行</a></td></tr>
+						<tr><td>キー</td><td>レコードを探すための値。<a href="columns.html#keys">キー</a></td></tr>
+						<tr><td>参照</td><td>ほかのテーブルのレコードを指すこと。<a href="columns.html#reference">参照</a></td></tr>
+						<tr><td>エクスポート</td><td>ゲームで読み込むデータを出力すること。<a href="export.html">保存と出力</a></td></tr>
+					</tbody>
+				</table>
+			</div>
+			<h2 id="data">データの保存先</h2>
+			<p>画面の設定は、このツールのフォルダの <code>.system</code> と、プロジェクトの <code>.TableMaster</code> にだけ保存します。ツールのフォルダを削除すれば、設定も残りません。</p>
+			<p>最初から順に試すには、<a href="tutorial.html">はじめてのテーブル</a>へ進んでください。</p>
+		</main>
+	</div>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"displayName": "武器の性能",
+	"description": "アイテムのうち、武器だけが持つ情報",
+	"columns": [
+		{ "name": "item_id", "reference": { "table": "Item", "column": "id", "display": "name" }, "displayName": "アイテム" },
+		{ "name": "attack", "type": "short", "range": [ 0, 9999 ], "displayName": "攻撃力" },
+		{ "name": "element", "reference": { "table": "Element", "column": "id", "display": "display_name" }, "default": 0, "displayName": "属性" },
+		{ "name": "critical_rate", "type": "double", "range": [ 0.0, 1.0 ], "default": 0.05, "displayName": "会心率" }
+	],
+	"primaryKey": { "columns": [ "item_id" ] },
+	"rows": [
+		{ "item_id": 201, "attack": 12 },
+		{ "item_id": 202, "attack": 58, "element": 1, "critical_rate": 0.125 }
+	]
+}
