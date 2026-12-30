@@ -37,6 +37,13 @@ def _panel(data):
     return dict(open=data.get("open") is not False, height=height if type(height) is int and 60 <= height <= 4000 else 180)
 
 
+def _side(data):
+    """テーブルの一覧の、開いているかと幅。"""
+    data = data if isinstance(data, dict) else {}
+    width = data.get("width")
+    return dict(open=data.get("open") is not False, width=width if type(width) is int and 120 <= width <= 4000 else 240)
+
+
 def load(root):
     try:
         data = json.loads(content(safe(root, FILE)) or b"{}")
@@ -45,7 +52,7 @@ def load(root):
     data = data if isinstance(data, dict) else {}
     tabs, tables, current = data.get("tabs"), data.get("tables"), data.get("current")
     return dict(tabs=list(dict.fromkeys(n for n in tabs if isinstance(n, str))) if isinstance(tabs, list) else [],
-                current=current if isinstance(current, str) else None, panel=_panel(data.get("panel")),
+                current=current if isinstance(current, str) else None, panel=_panel(data.get("panel")), side=_side(data.get("side")),
                 tables={name: _table(item) for name, item in tables.items()} if isinstance(tables, dict) else {})
 
 

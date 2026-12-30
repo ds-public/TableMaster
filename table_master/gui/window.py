@@ -26,7 +26,7 @@ from .single import Single
 from .system import open_popup
 from .texts import Texts
 from .tips import SWITCH, Tips, attach, watch
-from .tree import GROUP, NAME, TITLE, Tree
+from .tree import GROUP, NAME, TITLE, Side, Tree
 from .work_lock import WorkLock
 
 SHOWN = 10
@@ -95,11 +95,8 @@ class Window(QMainWindow):
         self.tree.itemActivated.connect(self.pick)
         self.tree.customContextMenuRequested.connect(self.open_tree_menu)
         self.tree.currentItemChanged.connect(lambda *_: self.update_targets())
-        side = QWidget()
-        layout = QVBoxLayout(side)
-        layout.setContentsMargins(6, 6, 0, 6)
-        layout.addWidget(self.search)
-        layout.addWidget(self.tree)
+        self.side = Side(self.search, self.tree)
+        self.side.folded.connect(self.fold_side)
         self.tabs = QTabWidget(tabsClosable=True, movable=True, documentMode=True)
         self.tabs.tabBar().setToolTip("開いているテーブルです。* は、未保存の変更があることを示します\nドラッグすると、並び順を変えます")
         # Qt が名前を付けた部品は、まとめて組み込むときに除かれる
@@ -118,13 +115,14 @@ class Window(QMainWindow):
         self.inspection = Inspection()
         self.inspection.chosen.connect(lambda problem: self.guard(lambda: self.show_problem(problem)))
         self.inspection.changed.connect(lambda: self.guard(self.inspect))
+        self.inspection.fold.toggled.connect(self.place_inspection)
         self.halves = QSplitter(Qt.Orientation.Vertical, childrenCollapsible=False)
         self.halves.addWidget(right)
         self.halves.addWidget(self.inspection)
         self.halves.setStretchFactor(0, 1)
         self.halves.setSizes([640, 180])
-        self.splitter = QSplitter()
-        self.splitter.addWidget(side)
+        self.splitter = QSplitter(childrenCollapsible=False)
+        self.splitter.addWidget(self.side)
         self.splitter.addWidget(self.halves)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setSizes([240, 1160])
@@ -370,9 +368,11 @@ class Window(QMainWindow):
         session = Session(root)
         self.close_project()
         self.session, self.view = session, view.load(session.root)
-        panel = self.view["panel"]
-        self.halves.setSizes([max(200, self.halves.height() - panel["height"]), panel["height"]])
+        panel, side = self.view["panel"], self.view["side"]
         self.inspection.fold.setChecked(panel["open"])
+        self.side.fold.setChecked(side["open"])
+        self.inspection.tall, self.side.wide = panel["height"], side["width"]
+        self.place_panels()
         settings.remember(session.root)
         self.fill_tree()
         self.tabs.blockSignals(True)
@@ -388,6 +388,25 @@ class Window(QMainWindow):
         self.work_lock.join(session.root)
         # 起動の途中では窓がまだ見えていないため、画面が出てから尋ねる
         QTimer.singleShot(0, lambda: self.guard(self.offer_recovery))
+
+    def place_panels(self):
+        """検査の結果と、テーブルの一覧の広さを決める。たたんだ分は、表に使う。"""
+        self.place_inspection()
+        self.place_side()
+
+    def place_inspection(self, *_):
+        size = self.inspection.tall if self.inspection.fold.isChecked() else self.inspection.head.height()
+        self.halves.setSizes([max(200, self.halves.height() - self.halves.handleWidth() - size), size])
+
+    def place_side(self):
+        size = self.side.wide if self.side.fold.isChecked() else self.side.strip()
+        self.splitter.setSizes([size, max(200, self.splitter.width() - self.splitter.handleWidth() - size)])
+
+    def fold_side(self, on):
+        if not on and self.sheet:
+            # 見えなくなる一覧に、キーの入力を残さない
+            self.sheet.setFocus()
+        self.place_side()
 
     def close_project(self):
         self.work_lock.leave()
@@ -462,9 +481,10 @@ class Window(QMainWindow):
         tables = {name: data for name, data in self.view["tables"].items() if name in self.session.catalog.tables}
         tables |= {tab.name: self.state_of(tab) for tab in self.pages() if tab.sheet}
         page = self.tab
-        panel, opened = self.view.get("panel", {}), self.inspection.fold.isChecked()
+        opened, shown = self.inspection.fold.isChecked(), self.side.fold.isChecked()
         self.view = dict(tabs=[tab.name for tab in self.pages()], current=page.name if page else None, tables=tables,
-                         panel=dict(open=opened, height=self.inspection.height() if opened else panel.get("height", 180)))
+                         panel=dict(open=opened, height=self.inspection.height() if opened else self.inspection.tall),
+                         side=dict(open=shown, width=self.side.width() if shown else self.side.wide))
         view.save(self.session.root, self.view)
 
     @staticmethod

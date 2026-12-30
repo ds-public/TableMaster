@@ -46,6 +46,7 @@ class Model(QAbstractTableModel):
 class Inspection(QWidget):
     chosen = Signal(object)
     changed = Signal()  # 対象か、開いているかが変わった
+    LEAST = 90  # 開いているときの、最小の高さ
 
     def __init__(self):
         super().__init__(objectName="bar")
@@ -65,6 +66,7 @@ class Inspection(QWidget):
         line.addWidget(self.amount)
         line.addStretch()
         line.addWidget(self.whole)
+        self.tall = 180  # 開いているときの高さ
         self.model = Model(self)
         self.list = QTableView(showGrid=False, wordWrap=False)
         self.list.setModel(self.model)
@@ -87,9 +89,11 @@ class Inspection(QWidget):
         self.open_(True)
 
     def open_(self, on):
+        if not on:
+            self.tall = max(self.LEAST, self.height())
         self.fold.setText("▾ 検査の結果" if on else "▸ 検査の結果")
         self.list.setVisible(on)
-        self.setMinimumHeight(self.head.height() + (60 if on else 0))
+        self.setMinimumHeight(self.LEAST if on else self.head.height())
         self.setMaximumHeight(16777215 if on else self.head.height())
         self.changed.emit()
 

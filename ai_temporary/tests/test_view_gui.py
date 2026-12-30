@@ -4,8 +4,8 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QSize, Qt
-from PySide6.QtGui import QIcon, QWheelEvent
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
+from PySide6.QtGui import QContextMenuEvent, QIcon, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QPushButton
 
@@ -180,7 +180,7 @@ def test_single_mark(drive, sandbox):  # noqa: F811
         looks = {item.icon(0).pixmap(QSize(16, 16), 2, mode).toImage().pixelColor(14, 4).name() for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected)}
         assert len(looks) == 1
         frames |= looks
-    assert len(frames) == 3 and all(tree.find(group=g).icon(0).isNull() for g in ("Enums",))
+    assert len(frames) == 3 and all(tree.find(group=g).icon(0).cacheKey() == tree.icons["folder"].cacheKey() for g in ("Enums",))
 
 
 def test_table_menu_follows_the_tree(drive, sandbox):  # noqa: F811
@@ -343,3 +343,176 @@ def test_about(drive, sandbox):  # noqa: F811
     assert all(button.toolTip() for dialog in seen for button in dialog.findChildren(QPushButton))
     for dialog in seen[::-1]:
         dialog.close()
+
+
+def hold(d, start, *points, button=Qt.MouseButton.RightButton, during=None):
+    """右ボタンで押し、動かして離し、Windows と同じく、離した後にメニューの要求を送る。"""
+    port = d.sheet.viewport()
+    QTest.mousePress(port, button, NONE, QPoint(*start))
+    for point in points:
+        QTest.mouseMove(port, QPoint(*point))
+    if during:
+        during()
+    end = QPoint(*(points or [start])[-1])
+    QTest.mouseRelease(port, button, NONE, end)
+    QApplication.sendEvent(port, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, end, port.mapToGlobal(end)))
+
+
+def test_scroll_by_right_drag(drive, big):  # noqa: F811
+    d = drive(big)
+    s, opened = d.open("T"), []
+    d.window.open_menu = lambda point: opened.append(point)
+    s.customContextMenuRequested.disconnect()
+    s.customContextMenuRequested.connect(d.window.open_menu)
+    down, across, port = s.verticalScrollBar(), s.horizontalScrollBar(), s.viewport()
+    down.setValue(50)
+    across.setValue(300)
+    s.select(55, 6, show=False)
+    down.setValue(50)
+    across.setValue(300)
+    x, y = 400, s.top + 105
+    shape = lambda: port.cursor().shape()
+    # 上と左へ引くと、下と右が見える
+    looks = []
+    hold(d, (x, y), (x - 20, y - 20), (x - 90, y - 3 * ROW), during=lambda: looks.append(shape()))
+    assert (down.value(), across.value()) == (53, 390) and looks == [Qt.CursorShape.ClosedHandCursor] and shape() == Qt.CursorShape.ArrowCursor
+    assert s.current == (55, 6) and not opened and not s.editor.active
+    hold(d, (x, y), (x + 90, y + 3 * ROW))
+    assert (down.value(), across.value()) == (50, 300) and not opened
+    # 端で止まる
+    hold(d, (x, y), (x + 900, y + 90 * ROW))
+    assert (down.value(), across.value()) == (0, 0)
+    # わずかな動きは、右クリックとして扱う
+    hold(d, (x, y), (x + 2, y + 1))
+    assert len(opened) == 1 and s.current == (s.row_at(y), s.column_at(x)) != (55, 6)
+    # キーで開くメニューは、ドラッグの後でも使える
+    hold(d, (x, y), (x, y - 60))
+    d.app.processEvents()
+    QApplication.sendEvent(port, QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(x, y), port.mapToGlobal(QPoint(x, y))))
+    assert len(opened) == 2
+    # 続けて押すと、ダブルクリックになるが、入力は始めない
+    place = QPointF(x, y)
+    QApplication.sendEvent(port, QMouseEvent(QEvent.Type.MouseButtonDblClick, place, port.mapToGlobal(place), Qt.MouseButton.RightButton, Qt.MouseButton.RightButton, NONE))
+    QTest.mouseMove(port, QPoint(x, y - 40))
+    QTest.mouseRelease(port, Qt.MouseButton.RightButton, NONE, QPoint(x, y - 40))
+    assert not s.editor.active and s.hand is None
+    # システム行では、これまでどおり、すぐに選ぶ
+    before = down.value()
+    hold(d, (x, 3), (x, 60))
+    assert s.picked and s.picked[0] == 0 and down.value() == before and len(opened) == 3
+
+
+def test_right_drag_keeps_the_input_and_the_left_drag(drive, big):  # noqa: F811
+    d = drive(big)
+    s = d.open("T")
+    s.select(3, 1)
+    d.type("12")
+    hold(d, (400, s.top + 205), (400, s.top + 145))
+    assert s.editor.active and s.editor.text() == "12" and s.verticalScrollBar().value() == 3
+    d.key(K.Key_Escape)
+    s.verticalScrollBar().setValue(0)
+    port, right = s.viewport(), Qt.MouseButton.RightButton
+    QTest.mousePress(port, LEFT, NONE, QPoint(s.x(1) + 8, s.y(1) + 5))
+    QTest.mousePress(port, right, NONE, QPoint(s.x(1) + 8, s.y(1) + 5))
+    QTest.mouseRelease(port, right, NONE, QPoint(s.x(1) + 8, s.y(1) + 5))
+    QTest.mouseMove(port, QPoint(s.x(2) + 8, s.y(4) + 5))
+    QTest.mouseRelease(port, LEFT, NONE, QPoint(s.x(2) + 8, s.y(4) + 5))
+    assert (s.current, s.extent) == ((1, 1), (4, 2)) and s.drag is None
+
+
+def test_right_drag_on_a_single_row_table(drive, sandbox):  # noqa: F811
+    d = drive(sandbox)
+    s = d.open("InitialMoney")
+    d.window.resize(500, 400)
+    d.app.processEvents()
+    bar = s.horizontalScrollBar()
+    assert bar.maximum() > 60
+    x, y = s.x(1) + 100, s.y(0) + 5
+    hold(d, (x, y), (x - 60, y), during=lambda: None)
+    assert bar.value() == 60 and s.picked is None
+    bar.setValue(0)
+    d.click(s.x(0) + 5, y, button=Qt.MouseButton.RightButton)
+    assert s.picked == (5, 0)
+    d.click(x, y, button=Qt.MouseButton.RightButton)
+    assert s.picked is None and s.current == (0, 0) and not s.editor.active
+
+
+def test_menus_after_a_right_drag(drive, big):  # noqa: F811
+    """窓を経由した、実際と同じ順番の操作。メニューの要求は、離した場所の部品に届く。"""
+    d = drive(big)
+    s, w, opened = d.open("T"), d.window, []
+    d.app.styleHints().setContextMenuTrigger(Qt.ContextMenuTrigger.Release)
+    w.resize(1000, 700)
+    w.show()
+    QTest.qWait(50)
+    w.open_menu = lambda point: opened.append("table")
+    w.tree.customContextMenuRequested.disconnect()
+    w.tree.customContextMenuRequested.connect(lambda point: opened.append("tree"))
+    port, tree, right = s.viewport(), w.tree.viewport(), Qt.MouseButton.RightButton
+
+    def press(start, *points):
+        QTest.mousePress(w.windowHandle(), right, NONE, start)
+        for point in points:
+            QTest.mouseMove(w.windowHandle(), point)
+        shape = port.cursor().shape()
+        QTest.mouseRelease(w.windowHandle(), right, NONE, (points or [start])[-1])
+        d.app.processEvents()
+        return shape
+    place, inside = port.mapTo(w, QPoint(300, s.top + 105)), tree.mapTo(w, QPoint(40, 60))
+    press(place)
+    assert opened == ["table"] and s.current == (5, s.column_at(300))
+    chosen = s.current
+    assert press(place, place - QPoint(20, 20), place - QPoint(100, 60)) == Qt.CursorShape.ClosedHandCursor
+    assert opened == ["table"] and (s.verticalScrollBar().value(), s.horizontalScrollBar().value()) == (3, 100)
+    press(place, place - QPoint(20, 0), inside)
+    assert opened == ["table"] and s.current == chosen
+    # その後の右クリックは、どちらも使える
+    press(inside)
+    press(place)
+    assert opened == ["table", "tree", "table"]
+
+
+def test_fold_the_panels(drive, sandbox):  # noqa: F811
+    d = drive(sandbox)
+    w, s = d.window, d.open("Item")
+    w.resize(1000, 700)
+    w.show()
+    QTest.qWait(50)
+    side, panel, port = w.side, w.inspection, s.viewport()
+    w.splitter.setSizes([300, 700])
+    w.halves.setSizes([400, 220])
+    d.app.processEvents()
+    wide, tall, size = side.width(), panel.height(), port.size()
+    # たたんだ分だけ、表が広がる
+    panel.fold.click()
+    d.app.processEvents()
+    assert panel.height() == panel.head.height() and port.height() == size.height() + tall - panel.height() and side.width() == wide
+    w.tree.setFocus()
+    side.fold.click()
+    d.app.processEvents()
+    assert side.width() == side.strip() and port.width() == size.width() + wide - side.width() and not w.tree.isVisible() and side.fold.isVisible()
+    assert w.focusWidget() is s.editor and "開きます" in side.fold.toolTip()
+    # たたんだ幅と高さは、窓の大きさを変えても変わらない
+    w.resize(1100, 800)
+    d.app.processEvents()
+    assert (side.width(), panel.height()) == (side.strip(), panel.head.height())
+    w.resize(1000, 700)
+    w.remember()
+    seen = view.load(sandbox.root)
+    assert seen["side"] == dict(open=False, width=wide) and seen["panel"] == dict(open=False, height=tall)
+    # 開き直しても、たたんだまま、元の広さを覚えている
+    w.open_project(sandbox.root)
+    d.app.processEvents()
+    assert (side.width(), panel.height()) == (side.strip(), panel.head.height())
+    side.fold.click()
+    panel.fold.click()
+    d.app.processEvents()
+    assert (side.width(), panel.height()) == (wide, tall) and w.tree.isVisible() and w.search.isVisible()
+
+
+def test_wrong_side_state(sandbox):
+    path = sandbox.root / view.FILE
+    path.parent.mkdir(exist_ok=True)
+    for wrong in (b"{}", b'{"side": 3}', b'{"side": {"open": 1, "width": 5}}', b'{"side": {"width": "300"}}'):
+        path.write_bytes(wrong)
+        assert view.load(sandbox.root)["side"] == dict(open=True, width=240)

@@ -12,6 +12,7 @@ from ..core.forms import DUPLICATE, LABEL
 from . import clipboard, document
 from .document import LABELS
 from .sheet import CONTROL, LEFT, MIDDLE, MOVES, RIGHT, SHIFT, Sheet, short
+from .tips import mark
 
 NUMBER, CHECK, MARK = 46, 24, 16
 SIDE = NUMBER + CHECK
@@ -646,12 +647,10 @@ class Grid(Sheet):
         return None
 
     def mousePressEvent(self, event):
-        x, y = event.position().toPoint().toTuple()
-        button = event.button()
-        if button == Qt.MouseButton.RightButton:
-            self.press_right(x, y)
+        if self.begin_hand(event):
             return
-        if button != Qt.MouseButton.LeftButton or not self.doc.cells or not self.commit():
+        x, y = event.position().toPoint().toTuple()
+        if event.button() != Qt.MouseButton.LeftButton or not self.doc.cells or not self.commit():
             return
         border, extend = self.border(x, y), bool(event.modifiers() & SHIFT)
         outside = y >= self.y(self.rows()) or x >= self.x(self.columns())
@@ -746,6 +745,8 @@ class Grid(Sheet):
         self.start_drag("cells")
 
     def mouseMoveEvent(self, event):
+        if self.move_hand(event):
+            return
         x, y = event.position().toPoint().toTuple()
         if self.drag is None:
             self.viewport().setCursor(Qt.CursorShape.SplitHCursor if self.border(x, y) is not None else Qt.CursorShape.ArrowCursor)
@@ -770,6 +771,8 @@ class Grid(Sheet):
         self.viewport().update()
 
     def mouseReleaseEvent(self, event):
+        if self.end_hand(event):
+            return
         drag, drop = self.drag, self.drop
         self.drop = None
         super().mouseReleaseEvent(event)
@@ -781,6 +784,9 @@ class Grid(Sheet):
             self.viewport().update()
 
     def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.RightButton:
+            self.mousePressEvent(event)
+            return
         x, y = event.position().toPoint().toTuple()
         border = self.border(x, y)
         if border is not None:
@@ -853,7 +859,7 @@ def describe_system(doc, info, item):
     if item == 0 and "target" not in info.data:
         lines.append("テーブルの設定に従います")
     if item == 2 and "obsolete" in info.data:
-        lines.append(f"非推奨: {info.data['obsolete']}")
+        lines.append(mark(f"非推奨: {info.data['obsolete']}"))
     if item == 3 and info.reference:
         lines.append(f"型: {document.actual_type(info)}")
     if item == 3 and info.lost:

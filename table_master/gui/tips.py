@@ -9,16 +9,22 @@
 Qt 標準のツールチップは表示が遅れ、下の部品への操作も受け止める。そのため、マウスを妨げない専用の表示を使う。
 """
 
+from html import escape
+
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDialog, QLabel, QMenu, QPushButton, QWidget)
 from shiboken6 import isValid
 
+from . import theme
+
 SWITCH = "マウスを重ねた部品の説明を、表示するか切り替えます"
 SHOW_TIME, GAP, WIDTH = 12000, 3, 640
 ROLE = Qt.ItemDataRole.ToolTipRole
 E = QEvent.Type
+# 目立たせる範囲の、始まりと終わり。文字としては使われない番号を選ぶ
+START, END = "\ue000", "\ue001"
 HIDING = {E.Leave, E.Hide, E.MouseButtonPress, E.Wheel, E.KeyPress}
 CHANGING = {E.ToolTipChange, E.EnabledChange}
 
@@ -103,7 +109,7 @@ class Tips(QObject):
         # 前に決めた大きさが残っていると、測る大きさに影響する。
         label.setMinimumSize(0, 0)
         label.setWordWrap(False)
-        label.setText(text)
+        dress(label, text)
         size = label.sizeHint()
         if size.width() > WIDTH:
             label.setWordWrap(True)
@@ -133,6 +139,23 @@ class Tips(QObject):
         self.timer.stop()
 
 
+def mark(text):
+    """説明の中で、黄色で目立たせる文字にする。"""
+    return f"{START}{text}{END}"
+
+
+def dress(label, text):
+    """説明を示す。利用者と AI が書いた文字は、どの場合も書式として解釈させない。"""
+    if START in text:
+        style = f"color:{theme.code('marked')}; background-color:{theme.code('marked_back')};"
+        text = escape(text).replace(START, f'<span style="{style}">').replace(END, "</span>").replace("\n", "<br>")
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setText(f'<div style="white-space:pre-wrap;">{text}</div>')
+    else:
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setText(text)
+
+
 def active():
     return QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive
 
@@ -145,8 +168,6 @@ def label_of(window):
         label = QLabel(window, kind.ToolTip | kind.WindowTransparentForInput | kind.WindowDoesNotAcceptFocus)
         label.setObjectName("tips")
         label.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        # 利用者と AI が書いた説明を、書式として解釈させない。
-        label.setTextFormat(Qt.TextFormat.PlainText)
     return label
 
 

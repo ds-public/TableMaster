@@ -8,10 +8,10 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QMouseEvent
+from PySide6.QtGui import QColor, QMouseEvent, QTextDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QLineEdit, QMessageBox, QPlainTextEdit, QToolButton)
+    QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QLineEdit, QMessageBox, QPlainTextEdit, QToolButton, QWidget)
 
 from table_master.adapters import settings, work
 from table_master.gui import start, tables, theme, tips
@@ -172,7 +172,7 @@ def test_cells_are_explained_at_once(drive, sandbox):  # noqa: F811
     s = d.open("Item")
     port, column = s.viewport(), d.column("price_sell")
     move(port, s.x(column) + 5, 2 * SYSTEM + 3)
-    assert "非推奨" in shown() and Tips.shared().label.textFormat() == Qt.TextFormat.PlainText
+    assert "非推奨" in shown() and theme.code("marked") in Tips.shared().label.text()
     # セルの下に出し、同じセルの中では動かさない
     place = Tips.shared().label.pos()
     assert place.y() >= port.mapToGlobal(QPoint(0, 3 * SYSTEM)).y()
@@ -285,3 +285,21 @@ def test_silent_behind_other_apps(drive, sandbox, monkeypatch):  # noqa: F811
     monkeypatch.setattr(tips, "active", lambda: False)
     enter(window.tips_box)
     assert shown() is None
+
+
+@THEMES
+def test_marked_text(app, monkeypatch, name):  # noqa: F811
+    """目立たせる文字も、書かれた記号を書式として解釈しない。"""
+    monkeypatch.setattr(theme, "current", name)
+    window = QWidget()
+    label = tips.label_of(window)
+    text = "price\n" + tips.mark("非推奨: <b>a</b> &amp;  b\n<img src=x>")
+    tips.dress(label, text)
+    page = QTextDocument()
+    page.setHtml(label.text())
+    assert page.toPlainText() == "price\n非推奨: <b>a</b> &amp;  b\n<img src=x>"
+    found = label.sizeHint()
+    tips.dress(label, "price\n非推奨: <b>a</b> &amp;  b\n<img src=x>")
+    # 目立たせても、大きさはほとんど変わらない
+    assert label.textFormat() == Qt.TextFormat.PlainText and abs(found.width() - label.sizeHint().width()) <= 6 and abs(found.height() - label.sizeHint().height()) <= 6
+    assert contrast(theme.code("marked"), theme.code("marked_back")) >= 4.5

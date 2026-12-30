@@ -3,7 +3,7 @@
 from functools import lru_cache
 
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QFontMetrics, QPen, QPolygon, QRegion, QTextCursor, QTextOption
+from PySide6.QtGui import QContextMenuEvent, QFont, QFontMetrics, QPen, QPolygon, QRegion, QTextCursor, QTextOption
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QPlainTextEdit, QToolTip
 
 from ..core.problem import Problem, Problems
@@ -160,6 +160,8 @@ class Sheet(QAbstractScrollArea):
         self.returning = None  # Tab で移り始めた列
         self.picked = None  # 選んでいるシステム行のセル（行、カラムの最初の列）
         self.drag = None
+        self.hand = None  # 右ボタンを押した位置と、そのときの縦横のスクロール量
+        self.panned = False  # 右ドラッグを始めたか。始めたら、右クリックとして扱わない
         self.again = False  # 選んであるセルを押し、離したら入力を始めるか
         self.pointed = None  # 最後に TIPS を出した説明と範囲
         self.wheel = self.turn = 0
@@ -714,6 +716,79 @@ class Sheet(QAbstractScrollArea):
         self.moved.emit()
         self.viewport().update()
 
+    # ---- 右ドラッグでのスクロール
+
+    def press_right(self, x, y):
+        """右クリックした場所を選ぶ。"""
+        raise NotImplementedError
+
+    def begin_hand(self, event):
+        """右ボタンの処理を始める。ほかの処理が要らなければ真。データの行では、離すまで、クリックかドラッグかを決めない。"""
+        if self.hand:
+            if event.buttons() & Qt.MouseButton.RightButton and event.button() != Qt.MouseButton.RightButton:
+                return True
+            self.drop_hand()
+        # 前のドラッグで始めた、メニューの抑止が残っていれば外す
+        QApplication.instance().removeEventFilter(self)
+        if event.button() != Qt.MouseButton.RightButton:
+            return False
+        x, y = event.position().toPoint().toTuple()
+        # 左ボタンのドラッグの途中なら、右ボタンは受け付けない
+        self.panned = False
+        if self.drag is not None:
+            self.start_pan()
+        if y < self.top and not self.panned:
+            self.press_right(x, y)
+        elif not self.panned:
+            self.hand = x, y, self.verticalScrollBar().value(), self.horizontalScrollBar().value()
+        return True
+
+    def move_hand(self, event):
+        """右ドラッグの分だけスクロールする。右ボタンを押していなければ偽。"""
+        if self.hand and not event.buttons() & Qt.MouseButton.RightButton:
+            # 離したことを受け取れなかった
+            self.drop_hand()
+            QApplication.instance().removeEventFilter(self)
+        if not self.hand:
+            return False
+        x, y = event.position().toPoint().toTuple()
+        left, top, line, place = self.hand
+        if not self.panned and abs(x - left) + abs(y - top) >= QApplication.startDragDistance():
+            self.start_pan()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+        if self.panned:
+            self.verticalScrollBar().setValue(line - round((y - top) / self.row_height))
+            self.horizontalScrollBar().setValue(place - x + left)
+        return True
+
+    def end_hand(self, event):
+        """離したボタンを、右ボタンの処理として扱ったら真。"""
+        if event.button() != Qt.MouseButton.RightButton:
+            return self.hand is not None
+        hand = self.hand
+        self.drop_hand()
+        if self.panned:
+            # この離した操作で届くメニューの要求を、止め終えてから外す
+            QTimer.singleShot(0, self, lambda: QApplication.instance().removeEventFilter(self))
+        elif hand:
+            self.press_right(*hand[:2])
+        return True
+
+    def start_pan(self):
+        """右ボタンを、クリックとして扱わないようにする。メニューの要求は、離した場所の部品に届くため、アプリ全体で止める。"""
+        self.panned = True
+        QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, target, event):
+        if event.type() == QEvent.Type.ContextMenu and event.reason() == QContextMenuEvent.Reason.Mouse:
+            return True
+        return super().eventFilter(target, event)
+
+    def drop_hand(self):
+        if self.hand:
+            self.hand = None
+            self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
+
     def start_drag(self, kind):
         self.drag = kind
         self.puller.start()
@@ -724,6 +799,8 @@ class Sheet(QAbstractScrollArea):
         return column.type != "bool" and not column.reference
 
     def mouseReleaseEvent(self, event):
+        if self.end_hand(event):
+            return
         again, self.again = self.again, False
         self.drag = None
         self.puller.stop()

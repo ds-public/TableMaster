@@ -1,8 +1,8 @@
 """主画面の左の、テーブルの一覧。グループを木の形で示し、ドラッグでの移動と、その場での名前の変更ができる。"""
 
-from PySide6.QtCore import QLineF, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QLineEdit, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem
+from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLineEdit, QPushButton, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from ..core import groups
 from . import theme
@@ -24,12 +24,41 @@ def kind_of(table):
     return "single" if table.single else "enum" if table.constants else "several"
 
 
-def kind_icon(kind):
-    """テーブルの種類の印。枠の中に 1 文字か、行を表す線を示す。"""
-    letter, colour = KINDS[kind][0], theme.color(kind)
+def canvas():
+    """印を描く、16 px 四方の画像。"""
     image = QPixmap(32, 32)
     image.setDevicePixelRatio(2)
     image.fill(Qt.GlobalColor.transparent)
+    return image
+
+
+def fixed_icon(image):
+    """選んでいる項目でも、Qt に色を変えさせない印。"""
+    icon = QIcon(image)
+    icon.addPixmap(image, QIcon.Mode.Selected)
+    return icon
+
+
+def folder_icon():
+    """グループの印。フォルダの形を塗りつぶす。"""
+    image = canvas()
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(theme.color("folder"))
+    p.drawPolygon(QPolygonF([QPointF(*point) for point in ((1, 13), (1, 3.5), (2, 2.5), (6, 2.5), (7.5, 4.5), (14, 4.5), (15, 5.5), (15, 13))]))
+    p.drawRoundedRect(QRectF(1, 6, 14, 8), 1.2, 1.2)
+    # 手前の面との境目
+    p.setPen(QPen(theme.color("field"), 1))
+    p.drawLine(QLineF(1.5, 6.5, 14.5, 6.5))
+    p.end()
+    return fixed_icon(image)
+
+
+def kind_icon(kind):
+    """テーブルの種類の印。枠の中に 1 文字か、行を表す線を示す。"""
+    letter, colour = KINDS[kind][0], theme.color(kind)
+    image = canvas()
     p, font = QPainter(image), QFont()
     font.setPixelSize(11)
     font.setBold(True)
@@ -44,10 +73,7 @@ def kind_icon(kind):
     else:
         p.drawLines([QLineF(4, y, 11, y) for y in (5.2, 8, 10.8)])
     p.end()
-    icon = QIcon(image)
-    # 選んでいる項目で、Qt に色を変えさせない
-    icon.addPixmap(image, QIcon.Mode.Selected)
-    return icon
+    return fixed_icon(image)
 
 
 class Rename(QStyledItemDelegate):
@@ -95,7 +121,7 @@ class Tree(QTreeWidget):
         """count は、テーブルの有効なレコードの数を得る関数。たたんだグループと、選んでいる項目は保つ。"""
         self.waiting.stop()
         self.pressed = None
-        self.icons = {kind: kind_icon(kind) for kind in KINDS}
+        self.icons = {kind: kind_icon(kind) for kind in KINDS} | dict(folder=folder_icon())
         folded = {item.data(0, GROUP) for item in self.each() if item.data(0, GROUP) is not None and not item.isExpanded()}
         chosen = self.currentItem() and self.identity(self.currentItem())
         self.clear()
@@ -106,6 +132,7 @@ class Tree(QTreeWidget):
         for group in groups.known(catalog):
             item = places[group] = QTreeWidgetItem(self, [f"{groups.title(catalog, group)} ({len(members.get(group, ()))})"])
             item.setData(0, GROUP, group)
+            item.setIcon(0, self.icons["folder"])
             item.setData(0, TITLE, groups.info(catalog, group).get("name"))
             item.setForeground(0, theme.color("weak"))
             item.setToolTip(0, describe_group(catalog, group))
@@ -325,3 +352,46 @@ class Tree(QTreeWidget):
                 p.drawRect(box.adjusted(1, 1, -1, -1))
             elif box.height():
                 p.drawLine(box.topLeft(), box.topRight())
+
+
+class Side(QWidget):
+    """主画面の左の欄。たたむと、開くボタンだけの細い帯になる。"""
+
+    folded = Signal(bool)  # 開いているか
+
+    WIDTH, LEAST = 240, 120
+
+    def __init__(self, search, tree):
+        super().__init__()
+        self.wide = self.WIDTH  # 開いているときの幅
+        self.search, self.tree = search, tree
+        self.fold = QPushButton(checkable=True, checked=True, objectName="fold")
+        self.fold.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.fold.setFixedWidth(26)
+        layout, line = QVBoxLayout(self), QHBoxLayout(spacing=4)
+        layout.setContentsMargins(6, 6, 0, 6)
+        line.addWidget(self.fold)
+        line.addWidget(search, 1)
+        layout.addLayout(line)
+        layout.addWidget(tree, 1)
+        layout.addStretch()
+        self.fold.toggled.connect(self.open_)
+        self.show_state(True)
+
+    def strip(self):
+        """たたんだときの幅。"""
+        return self.fold.width() + 6
+
+    def open_(self, on):
+        if not on:
+            self.wide = max(self.LEAST, self.width())
+        self.show_state(on)
+        self.folded.emit(on)
+
+    def show_state(self, on):
+        self.fold.setText("◂" if on else "▸")
+        self.fold.setToolTip("テーブルの一覧をたたみます" if on else "テーブルの一覧を開きます")
+        self.search.setVisible(on)
+        self.tree.setVisible(on)
+        self.setMinimumWidth(self.LEAST if on else self.strip())
+        self.setMaximumWidth(16777215 if on else self.strip())

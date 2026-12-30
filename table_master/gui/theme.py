@@ -29,7 +29,10 @@ COLORS = dict(
     check_edge=("#F2F7FC", "#5D6B7A"),
     splitter=("#3B485B", "#BCC7D3"), track=("#101722", "#DCE3EA"), handle=("#52657D", "#9AA9BA"),
     tip=("#283548", "#FFFFFF"), notice=("#FFCE65", "#6B4A00"),
-    # 一覧の、テーブルの種類の印
+    # TIPS の中の、目立たせる文字と、その下地。白い下地では黄色の文字を読めないため、明るい配色では下地を黄色にする
+    marked=("#FFD84A", "#1E2733"), marked_back=("#283548", "#FFE680"),
+    # 一覧の、グループの印と、テーブルの種類の印
+    folder=("#D8B45C", "#D6A233"),
     several=("#6FB4FF", "#1C62B8"), single=("#F0B04A", "#9A5600"), enum=("#C9A2FF", "#7A3DBF"),
     # 表
     head=("#1E2733", "#EDF1F5"), line=("#324052", "#C9D1DA"), edge=("#8997A9", "#5D6B7A"), select=("#1B4A4C", "#CFE8E5"),
@@ -71,6 +74,8 @@ QPushButton:hover, QMenu::item:selected, QMenuBar::item:selected { color:$text; 
 QMenu::item:disabled { color:$off_text; }
 QMenu::separator { height:1px; background:$button_edge; margin:4px 6px; }
 QPushButton:checked, QTabBar::tab:selected { background:$checked; border-color:$accent; }
+QPushButton#fold { padding:4px 0; background:$button; border-color:$button_edge; }
+QPushButton#fold:hover { background:$hover; }
 QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color:$accent; }
 QPushButton:disabled, QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
     color:$off_text; background:$off; border-color:$off_edge; }

@@ -171,30 +171,38 @@ class Single(Sheet):
             return next((part for part in range(len(PARTS)) if abs(self.x(part + 1) - x) <= 3), None)
         return None
 
+    def press_right(self, x, y):
+        """範囲の外を右クリックしたときは、先にそこを選ぶ。"""
+        if not self.rows() or not self.commit() or not self.top <= y < self.y(self.rows()):
+            return
+        row, item = self.row_at(y), PARTS[self.part_at(x)][1]
+        r0, r1, _, _ = self.region()
+        if item is not None:
+            self.pick(item, row)
+        elif not r0 <= row <= r1 or self.picked is not None:
+            self.select(row, 0, show=False)
+
     def mousePressEvent(self, event):
+        if self.begin_hand(event):
+            return
         x, y = event.position().toPoint().toTuple()
         if not self.rows() or not self.commit():
             return
-        border, right = self.border(x, y), event.button() == Qt.MouseButton.RightButton
-        if border is not None and not right:
+        border = self.border(x, y)
+        if border is not None:
             self.drag = ("width", border, x - self.sizes[PARTS[border][0]])
         elif self.top <= y < self.y(self.rows()):
             row = self.row_at(y)
-            r0, r1, _, _ = self.region()
             item = PARTS[self.part_at(x)][1]
             if item is not None:
                 self.pick(item, row)
                 return
-            if right and r0 <= row <= r1 and self.picked is None:
-                return
             same = (row, 0) == self.current and self.picked is None
-            if same and not right and (arrow := self.arrow()) and arrow.contains(x, y):
+            if same and (arrow := self.arrow()) and arrow.contains(x, y):
                 self.drop_down()
                 return
-            self.again = same and not right and self.extent == self.current and not event.modifiers() & SHIFT and self.direct(row)
+            self.again = same and self.extent == self.current and not event.modifiers() & SHIFT and self.direct(row)
             self.select(row, 0, bool(event.modifiers() & SHIFT), show=False)
-            if right:
-                return
             if self.doc.cells[row][0].type == "bool" and self.rect(row, 0).contains(x, y):
                 box = QRect(0, 0, 15, 15)
                 box.moveCenter(self.rect(row, 0).center())
@@ -207,6 +215,8 @@ class Single(Sheet):
         return next((n for n in range(len(PARTS)) if x < self.x(n + 1)), len(PARTS) - 1)
 
     def mouseMoveEvent(self, event):
+        if self.move_hand(event):
+            return
         x, y = event.position().toPoint().toTuple()
         if self.drag is None:
             self.viewport().setCursor(Qt.CursorShape.SplitHCursor if self.border(x, y) is not None else Qt.CursorShape.ArrowCursor)
@@ -217,6 +227,9 @@ class Single(Sheet):
             self.dragged(x, y)
 
     def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.RightButton:
+            self.mousePressEvent(event)
+            return
         x, y = event.position().toPoint().toTuple()
         item = PARTS[self.part_at(x)][1]
         if self.top <= y < self.y(self.rows()) and item is not None:
