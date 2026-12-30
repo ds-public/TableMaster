@@ -3,6 +3,7 @@
 コピー元: TileMapMaster ai_temporary/tests/test_end_work.py（9c6f68b）
 """
 
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -62,3 +63,13 @@ def test_failure_is_reported(projects, tmp_path):
     assert done.returncode == 1 and done.stdout == b"" and done.stderr
     assert work.read(other).state == "idle"
     assert sorted(line.endswith(" OK") for line in log()) == [False, True]
+
+
+def test_claude_code_calls_the_tool():
+    """Claude Code の設定が、応答とセッションの終わりに、この処理を呼ぶ。"""
+    root = TOOL.parents[1]
+    hooks = json.loads((root / ".claude" / "settings.json").read_text("utf-8"))["hooks"]
+    assert set(hooks) == {"Stop", "StopFailure", "SessionEnd"}
+    for event, groups in hooks.items():
+        commands = [hook["command"] for group in groups for hook in group["hooks"]]
+        assert commands == [f'"$CLAUDE_PROJECT_DIR/tools/end_work.bat" claude {event}']
