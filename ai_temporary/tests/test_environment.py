@@ -98,3 +98,20 @@ def test_missing_package_is_explained(monkeypatch, capsys):
     output = capsys.readouterr()
     assert json.loads(output.out)["errors"][0]["code"] == "MISSING_DEPENDENCY"
     assert "setup.bat" in output.err
+
+
+def test_shortcut_icon_matches_the_window_icon():
+    """ショートカット用の .ico は、画面のアイコンから作り直したものと同じで、大きい寸法も持つ。"""
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QImage, QImageReader
+    sys.path.insert(0, str(ROOT / "ai_temporary/tools"))
+    import make_icon
+    assert make_icon.SOURCE == bootstrap.ICON
+    reader, sizes = QImageReader(str(bootstrap.ICON.with_suffix(".ico"))), []
+    for number in range(reader.imageCount()):
+        assert reader.jumpToImage(number)
+        shown = reader.read()
+        sizes.append(shown.width())
+        expected = make_icon.scaled(QImage(str(bootstrap.ICON)), shown.width())
+        assert shown.convertToFormat(QImage.Format.Format_ARGB32) == expected.convertToFormat(QImage.Format.Format_ARGB32)
+    assert tuple(sizes) == make_icon.SIZES

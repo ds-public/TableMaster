@@ -21,7 +21,7 @@
 
 実装は [基本仕様書](documents/01-Specification.md) を入口とする `documents/` の仕様書に従い、[実装計画](documents/07-ImplementationPlan.md) の段階の順に進める。各段階の結果は `documents/records/M{番号}Results.md` に残す。この文書の「要件」と食い違う場合は、仕様書を優先し、この文書も直す。
 
-開発用の環境は `setup.bat --dev` で作り、全試験は `.venv\Scripts\python.exe ai_temporary\tools\run_tests.py` で実行する。`documents/05-BinaryFormat.md` を変えたら、`ai_temporary/tools/make_format.py` で `Format.md` を作り直す。見本は `make_sample.py`、マニュアルの画像は `make_images.py` で作り直す。画面の操作や文言を変えたら、`Manual/` と `ReleaseNote/` も直す。
+開発用の環境は `setup.bat --dev` で作り、全試験は `.venv\Scripts\python.exe ai_temporary\tools\run_tests.py` で実行する。`documents/05-BinaryFormat.md` を変えたら、`ai_temporary/tools/make_format.py` で `Format.md` を作り直す。見本は `make_sample.py`、マニュアルの画像は `make_images.py` で作り直す。アイコンの `table_master/gui/table_master.png` を変えたら、`make_icon.py` でショートカット用の `.ico` を作り直す。画面の操作や文言を変えたら、`Manual/` と `ReleaseNote/` も直す。
 
 ## 要件
 
