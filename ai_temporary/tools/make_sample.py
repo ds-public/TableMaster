@@ -30,7 +30,7 @@ def rows(names, *lines):
 
 def enum(title, description, *items):
     return "Enums", dict(
-        displayName=title, description=description, constants=dict(name="name", value="id"),
+        name=title, memo=description, constants=dict(name="name", value="id"),
         columns=[column("id", "int", "値"), column("name", "string", "識別名"), column("display_name", "string", "表示名", localize=True, target="client")],
         primaryKey=dict(columns=["id"]), secondaryKeys=[dict(name="by_name", columns=["name"], unique=True)],
         rows=rows(("id", "name", "display_name"), *((n, *item) for n, item in enumerate(items))))
@@ -45,7 +45,7 @@ TABLES = dict(
     ItemCategory=enum("アイテム種別", "アイテムの大分類", ("None", "なし"), ("Goods", "道具"), ("Equipment", "装備"), ("Material", "素材")),
     Element=enum("属性", "攻撃と防御の属性", ("None", "無"), ("Fire", "火"), ("Water", "水"), ("Wind", "風")),
     Item=("", dict(
-        displayName="アイテム", description="道具、装備、素材の基本情報",
+        name="アイテム", memo="道具、装備、素材の基本情報",
         columns=[
             column("id", "int", "識別子"),
             column("name", "string", "名称", localize=True, target="client", maxLength=16),
@@ -73,27 +73,27 @@ TABLES = dict(
             (302, "火の結晶", 3, "B", 300, None, None, None, None, None, None),
             (303, "水晶のかけら", 3, "B", 250, None, None, None, None, None, None)))),
     Weapon=("", dict(
-        displayName="武器の性能", description="アイテムのうち、武器だけが持つ情報",
+        name="武器の性能", memo="アイテムのうち、武器だけが持つ情報",
         columns=[to("item_id", "アイテム", "Item"), column("attack", "short", "攻撃力", range=[0, 9999]), to("element", "属性", "Element", "display_name", default=0),
                  column("critical_rate", "double", "会心率", range=[0, 1], default=0.05)],
         primaryKey=dict(columns=["item_id"]), rows=rows(("item_id", "attack", "element", "critical_rate"), (201, 12, None, None), (202, 58, 1, 0.125)))),
     Enemy=("", dict(
-        displayName="敵", columns=[
+        name="敵", columns=[
             column("id", "int", "識別子"), column("name", "string", "名称", localize=True, target="client"), column("hp", "int", "体力", range=[1, 999999]),
             to("weakness", "弱点の属性", "Element", "display_name", nullable=True), column("experience", "int", "経験値", default=0)],
         primaryKey=dict(columns=["id"]),
         rows=rows(("id", "name", "hp", "weakness", "experience"), (1, "スライム", 30, 1, 3), (2, "こうもり", 24, 3, 4), (3, "岩の番人", 480, 2, 120)))),
     EnemyDrop=("", dict(
-        displayName="敵が落とすアイテム", description="確率をプレイヤーに知られないよう、サーバーだけに出力する", target="server",
+        name="敵が落とすアイテム", memo="確率をプレイヤーに知られないよう、サーバーだけに出力する", target="server",
         columns=[to("enemy_id", "敵", "Enemy"), to("item_id", "アイテム", "Item"), column("rate", "int", "確率", range=[0, 10000], description="10000 で 100%")],
         primaryKey=dict(columns=["enemy_id", "item_id"]),
         rows=rows(("enemy_id", "item_id", "rate"), (1, 101, 5000), (2, 101, 2500), (2, 302, 100), (3, 301, 10000), (3, 303, 1500)))),
     InitialPlayer=("Player", dict(
-        displayName="プレイヤーの初期値", rowMode="single",
+        name="プレイヤーの初期値", rowMode="single",
         columns=[column("money", "int", "所持金"), column("ticket", "int", "チケット", default=0), to("item_ids", "最初に持つアイテム", "Item", length=4, nullable=True)],
         rows=[dict(money=500, item_ids=[101, 101, 201, None])])),
-    InventoryItem=("Player", dict(displayName="持ち物", description="プレイヤーのデータの形だけを決める。レコードはゲームが作る", **OWNED, rows=[])),
-    StorageItem=("Player", dict(displayName="倉庫", description="持ち物と同じ形を使う", definition="InventoryItem", rows=[])))
+    InventoryItem=("Player", dict(name="持ち物", memo="プレイヤーのデータの形だけを決める。レコードはゲームが作る", **OWNED, rows=[])),
+    StorageItem=("Player", dict(name="倉庫", memo="持ち物と同じ形を使う", definition="InventoryItem", rows=[])))
 
 
 def make(folder):

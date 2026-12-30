@@ -40,6 +40,40 @@
 			"required": [],
 			"additionalProperties": false,
 			"default": {}
+		},
+		"groups": {
+			"type": "array",
+			"default": [],
+			"items": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Tables/ の中のフォルダ名"
+					},
+					"name": {
+						"type": "string",
+						"minLength": 1
+					},
+					"memo": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"required": [
+					"id"
+				],
+				"additionalProperties": false
+			}
+		},
+		"tableOrder": {
+			"type": "array",
+			"default": [],
+			"items": {
+				"type": "string",
+				"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+			}
 		}
 	},
 	"required": [

@@ -9,11 +9,11 @@
 		"formatVersion": {
 			"const": 1
 		},
-		"displayName": {
+		"name": {
 			"type": "string",
 			"minLength": 1
 		},
-		"description": {
+		"memo": {
 			"type": "string",
 			"minLength": 1
 		},
@@ -86,6 +86,28 @@
 						]
 					},
 					"reference": {
+						"type": "object",
+						"properties": {
+							"table": {
+								"type": "string",
+								"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+							},
+							"column": {
+								"type": "string",
+								"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+							},
+							"display": {
+								"type": "string",
+								"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
+							}
+						},
+						"required": [
+							"table",
+							"column"
+						],
+						"additionalProperties": false
+					},
+					"lostReference": {
 						"type": "object",
 						"properties": {
 							"table": {

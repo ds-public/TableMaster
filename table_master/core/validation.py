@@ -47,6 +47,9 @@ def _check_definition(catalog, table):
         places = table.outputs(column)
         if table.outputs() and not places and column.data.get("target") != "none":
             yield found("NEVER_EXPORTED", f"{column.name} は、テーブルとカラムの出力先が重ならないため、出力されません。", column.name)
+        if column.lost:
+            yield found("UNRESOLVED_TYPE", f"{column.name} の参照先 {column.lost['table']}.{column.lost['column']} がなくなり、型が不明です。型か参照先を選んでください。",
+                        column.name, bool(places))
         if column.reference:
             other = catalog.tables[column.reference["table"]]
             target = other.column[column.reference["column"]]

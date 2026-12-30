@@ -15,7 +15,7 @@ from ..adapters import autosaves, json_io, settings, transactions
 from ..adapters.files import content, digest, safe
 from ..adapters.locking import access
 from ..adapters.project import TABLES, Project
-from ..core import records, validation
+from ..core import groups, records, validation
 from ..core.problem import Problem, Problems
 from . import operations, queries
 from .editing import Edit
@@ -82,7 +82,7 @@ class Session:
         self.stashes, self.stashed, self.failure = [], None, None
         self.undo_stack, self.redo_stack = [], []
         self.versions, self.saved = {}, {}
-        self.labels, self.lists, self.findings = {}, {}, {}
+        self.labels, self.lists, self.findings, self.counts = {}, {}, {}, {}
         self.files = {t.file for t in project.catalog.tables.values()} | {
             p.place["file"] for problems in project.catalog.broken.values() for p in problems}
         self.release()
@@ -136,6 +136,23 @@ class Session:
             with reading(self.root):
                 self.project.load(name)
         return table
+
+    def count(self, name):
+        """有効なレコードの数。数えられなければ None。レコードは読み込まない。"""
+        table = self.catalog.tables.get(name)
+        if not table:
+            return None
+        try:
+            if table.rows is None:
+                state = (self.root / table.file).stat()
+                mark = table.file, state.st_mtime_ns, state.st_size
+            else:
+                mark = self.versions.get(name), id(table.rows)
+            if self.counts.get(name, (None,))[0] != mark:
+                self.counts[name] = mark, self.project.count(table)
+            return self.counts[name][1]
+        except (OSError, ValueError, AttributeError, TypeError, Problem):
+            return None
 
     def uses(self, name, row):
         """レコードを参照しているレコード。"""
@@ -262,7 +279,7 @@ class Session:
 
     @property
     def dirty(self):
-        """未保存の変更があるテーブルの名前。消したテーブルも含む。"""
+        """未保存の変更があるテーブルの名前。消したテーブルも含む。グループと並び順の変更は、LAYOUT で表す。"""
         return {name for name in self.versions.keys() | self.saved.keys() if self.versions.get(name) != self.saved.get(name)}
 
     # ---- 編集
@@ -307,6 +324,11 @@ class Session:
             return False
         names = edit.touched.keys() | (before.tables.keys() - self.catalog.tables.keys()) | (before.broken.keys() - self.catalog.broken.keys())
         tokens = {name: (self.versions.get(name), next(self.order) if name in self.catalog.tables else -1) for name in names}
+        tokens |= self._arranged(before, self.catalog)
+        if not tokens:
+            project.catalog = before
+            self.settle()
+            return False
         renamed = {}
         for item in items:
             if item["op"] == "RenameTable":
@@ -324,6 +346,10 @@ class Session:
         self.labels.clear()
         self.lists.clear()
         return True
+
+    def _arranged(self, before, after):
+        """グループと並び順が変わった場合の、前後の版。"""
+        return {} if before.layout == after.layout else {groups.LAYOUT: (self.versions.get(groups.LAYOUT), next(self.order))}
 
     @staticmethod
     def _write(items):
@@ -379,7 +405,9 @@ class Session:
         if changes:
             store(project, changes, "save", "", warnings, owner=self.owner)
             for file, data in changes.items():
-                if data is None:
+                if file == project.file:
+                    project.data, project.digest = json_io.parse(data), digest(data)
+                elif data is None:
                     project.revisions.pop(file, None)
                     self.files.discard(file)
                 else:
@@ -539,8 +567,7 @@ class Session:
         try:
             project, before = self.project, self.catalog
             with access(self.root):
-                files = {f: data for f, data in autosaves.read(self.root, token)[1].items() if f != project.file}
-                files = {f: data for f, data in files.items() if content(safe(self.root, f)) != data}
+                files = {f: data for f, data in autosaves.read(self.root, token)[1].items() if content(safe(self.root, f)) != data}
                 if not files:
                     return []
                 edit = saving.merge(project, files, [])
@@ -553,6 +580,9 @@ class Session:
                     project.note(file)
             rows = {name: table.rows for name, table in before.tables.items()}
             tokens = {name: (self.versions.get(name), next(self.order) if name in after.tables else -1) for name in names | gone}
+            tokens |= self._arranged(before, after)
+            if not tokens:
+                return []
             findings, affected = dict(self.findings), self._affected(names | gone)
             project.catalog = after
             affected |= self._affected(names)
@@ -565,7 +595,7 @@ class Session:
             self.labels.clear()
             self.lists.clear()
             self.stashes.append(token)
-            return sorted(names, key=str.lower)
+            return sorted(names | (tokens.keys() & {groups.LAYOUT}), key=str.lower)
         finally:
             self.settle()
 

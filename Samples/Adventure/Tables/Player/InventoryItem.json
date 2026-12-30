@@ -1,8 +1,8 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"displayName": "持ち物",
-	"description": "プレイヤーのデータの形だけを決める。レコードはゲームが作る",
+	"name": "持ち物",
+	"memo": "プレイヤーのデータの形だけを決める。レコードはゲームが作る",
 	"columns": [
 		{ "name": "player_id", "type": "long", "displayName": "プレイヤー" },
 		{ "name": "item_id", "reference": { "table": "Item", "column": "id", "display": "name" }, "displayName": "アイテム" },

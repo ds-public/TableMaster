@@ -1,16 +1,14 @@
 """操作列。documents/03-CliSpecification.md 第 4 章に従う。"""
 
 import copy
-import re
 
 from ..adapters import json_io
 from ..adapters.project import TABLES
-from ..core import records, selection, types
+from ..core import groups, records, selection, types
 from ..core.forms import DISABLED
 from ..core.problem import Problem, Problems
-from ..core.tables import NAME, SHARED
+from ..core.tables import NAME, RESERVED, SHARED
 
-FOLDER = re.compile(r"(?![. ])[^\\/:*?\"<>|\x00-\x1f]+(?<![. ])")
 
 
 def wrong(text, **place):
@@ -66,22 +64,35 @@ def fresh(edit, name):
 
 def locate(edit, name, folder):
     """テーブルを置くファイル。大文字と小文字だけが違うフォルダがあれば、その名前に合わせる。"""
-    parts = folder.split("/") if folder else []
-    if not all(FOLDER.fullmatch(p) for p in parts):
-        raise wrong(f"フォルダは、{TABLES}/ からの相対パスで指定してください。{folder}", value=folder)
-    known = {}
-    for file in (*edit.files, *(t.file for t in edit.catalog.tables.values())):
+    folder = settle(edit, folder) if folder else ""
+    return "/".join(filter(None, (TABLES, folder, f"{name}.json")))
+
+
+def settle(edit, group):
+    """グループの id を、大文字と小文字だけが違うフォルダがあれば、その名前に合わせる。新しい id なら、書き方を確かめる。"""
+    known = {g.lower(): g for g in groups.known(edit.catalog)}
+    for file in edit.files:
         while "/" in file:
             file = file.rpartition("/")[0]
-            known.setdefault(file.lower(), file)
-    path = TABLES
-    for part in parts:
-        path = known.get(f"{path}/{part}".lower(), f"{path}/{part}")
-    return f"{path}/{name}.json"
+            known.setdefault(file.removeprefix(TABLES).lstrip("/").lower(), file.removeprefix(TABLES).lstrip("/"))
+    if group and group.lower() in known:
+        return known[group.lower()]
+    if "/" in group:
+        raise wrong(f"グループの中に、グループは作れません。{group}", value=group)
+    if not groups.FOLDER.fullmatch(group) or group.partition(".")[0].lower() in RESERVED:
+        raise wrong(f"グループの id は、フォルダに使える名前にしてください。{group}", value=group)
+    return group
+
+
+def distinct(edit, table):
+    """表示名が、ほかのテーブルと重ならないことを確かめる。表示名のないテーブルは、名前を表示名とみなす。"""
+    title = edit.catalog.tables[table].title
+    if other := next((t for t in edit.catalog.tables.values() if t.name != table and t.title == title), None):
+        raise Problem("DUPLICATE_NAME", f"表示名「{title}」は、{other.name} が使っています。", table=table, value=title)
 
 
 def folder_of(table):
-    return table.file.rpartition("/")[0].removeprefix(TABLES).lstrip("/")
+    return groups.of(table.file)
 
 
 def create_table(edit, table, data, folder=""):
@@ -91,6 +102,7 @@ def create_table(edit, table, data, folder=""):
     if not isinstance(rows, list):
         raise wrong("rows は、レコードの配列にしてください。", table=table)
     edit.create(table, file, edit.checked(table, dict(type="Table", formatVersion=1) | data), rows)
+    distinct(edit, table)
 
 
 def duplicate_table(edit, table, to, definitionOnly=False, folder=None):
@@ -101,7 +113,10 @@ def duplicate_table(edit, table, to, definitionOnly=False, folder=None):
         # 自分自身への参照は、複製した側でも自分自身への参照とする
         if column.get("reference", {}).get("table") == table:
             column["reference"]["table"] = to
+    # 同じ表示名は使えないため、複製した側は、表示名のない状態で始める
+    data.pop("name", None)
     edit.create(to, file, data, rows)
+    distinct(edit, to)
 
 
 def rename_table(edit, table, to):
@@ -113,15 +128,117 @@ def rename_table(edit, table, to):
     heads = {n: (file, data | dict(definition=to) if data.get("definition") == table else data) for n, (file, data) in heads.items()}
     data = heads.pop(table)[1]
     edit.redefine(heads | {to: (locate(edit, to, folder_of(source)), data)}, renamed={table: to})
+    if not data.get("name"):
+        distinct(edit, to)
 
 
-def move_table(edit, table, folder):
-    source = edit.known(table)
-    edit.redefine(edit.heads() | {table: (locate(edit, table, folder), source.data)})
+LATER = object()  # before を指定していないことを表す
+
+
+def move_table(edit, table, folder, before=LATER):
+    """グループを移すか、並び順を変える。before がなければ、移した先の、順番を決めていないテーブルと同じ扱いにする。"""
+    source, order, before_groups = edit.known(table), edit.catalog.layout["tableOrder"], groups.listed(edit.catalog)
+    file = locate(edit, table, folder)
+    if file != source.file:
+        edit.redefine(edit.heads() | {table: (file, source.data)})
+        edit.keep_group(before_groups)
+        order = [name for name in order if name != table]
+    if before is not LATER:
+        now = groups.tables(edit.catalog)[groups.of(file)]
+        names = [name for name in now if name != table]
+        if before is not None and before not in names:
+            raise wrong(f"{before} は、移す先のグループにあるほかのテーブルではありません。", table=table, value=before)
+        names.insert(len(names) if before is None else names.index(before), table)
+        if names != now or file != source.file:
+            order = [name for name in order if name not in names] + names
+    edit.arrange_layout(tableOrder=order)
 
 
 def delete_table(edit, table):
+    before = groups.listed(edit.catalog)
     edit.remove(table)
+    edit.keep_group(before)
+
+
+# ---- グループ
+
+
+def existing(edit, group):
+    """今あるグループの id。大文字と小文字は区別しない。"""
+    found = next((g for g in groups.known(edit.catalog) if g.lower() == group.lower()), None)
+    if found is None:
+        raise Problem("UNKNOWN_GROUP", f"{group} というグループはありません。" if group else f"{TABLES}/ の直下は、グループとして扱えません。", value=group)
+    return found
+
+
+def fresh_group(edit, group):
+    """新しく使うグループの id。"""
+    group = settle(edit, group)
+    if group in groups.known(edit.catalog):
+        raise Problem("DUPLICATE_NAME", f"{group} というグループがすでにあります。", value=group)
+    return group
+
+
+def distinct_group(edit, group):
+    """表示名が、ほかのグループと重ならないことを確かめる。"""
+    title = groups.title(edit.catalog, group)
+    if other := next((g for g in groups.known(edit.catalog) if g != group and groups.title(edit.catalog, g) == title), None):
+        raise Problem("DUPLICATE_NAME", f"表示名「{title}」は、グループ {other} が使っています。", value=title)
+
+
+def create_group(edit, group, name=None, memo=None):
+    item = {k: v for k, v in dict(id=fresh_group(edit, group), name=name, memo=memo).items() if v}
+    edit.arrange_layout(groups=[*groups.listed(edit.catalog), item])
+    distinct_group(edit, item["id"])
+
+
+def set_group(edit, group, values):
+    group = existing(edit, group)
+    old, title = groups.info(edit.catalog, group), groups.title(edit.catalog, group)
+    if merged(old, values) != old:
+        edit.arrange_layout(groups=[merged(g, values) if g["id"] == group else g for g in groups.listed(edit.catalog)])
+        if groups.title(edit.catalog, group) != title:
+            distinct_group(edit, group)
+
+
+def rename_group(edit, group, to):
+    """グループの id を変え、属するテーブルも移す。"""
+    group = existing(edit, group)
+    if to.lower() == group.lower():
+        raise wrong("大文字と小文字だけが違う id には変えられません。" if to != group else "今の id と同じです。", value=to)
+    to, names = fresh_group(edit, to), groups.tables(edit.catalog).get(group, [])
+    if bad := next((n for n in names if n not in edit.catalog.tables), None):
+        raise Problem("INVALID_DEFINITION", f"{bad} の定義を読めないため、グループを移せません。", table=bad)
+    items = [g | dict(id=to) if g["id"] == group else g for g in groups.listed(edit.catalog)]
+    if names:
+        edit.redefine(edit.heads() | {n: (f"{TABLES}/{to}/{n}.json", edit.catalog.tables[n].data) for n in names})
+    edit.arrange_layout(groups=items)
+    if not groups.info(edit.catalog, to).get("name"):
+        distinct_group(edit, to)
+
+
+def move_group(edit, group, before):
+    """グループの順番を変える。"""
+    group = existing(edit, group)
+    before = None if before is None else existing(edit, before)
+    if before == group:
+        raise wrong("before には、ほかのグループを指定してください。", value=before)
+    now = groups.listed(edit.catalog)
+    items = [g for g in now if g["id"] != group]
+    place = len(items) if before is None else [g["id"] for g in items].index(before)
+    items.insert(place, groups.info(edit.catalog, group))
+    if items != now:
+        edit.arrange_layout(groups=items)
+
+
+def delete_group(edit, group):
+    """グループと、属するテーブルを消す。"""
+    group = existing(edit, group)
+    names = groups.tables(edit.catalog).get(group, [])
+    if names:
+        edit.confirm(f"グループ「{groups.title(edit.catalog, group)}」と、属する {len(names)} 個のテーブルを削除します。", value=group)
+        edit.remove(*names)
+    edit.arrange_layout(groups=[g for g in edit.catalog.layout["groups"] if g["id"] != group])
 
 
 def merged(data, values):
@@ -138,6 +255,8 @@ def set_table(edit, table, values):
     elif values.get("definition") is not None:
         data = {k: v for k, v in data.items() if k not in SHARED}
     edit.define(table, merged(data, values))
+    if edit.catalog.tables[table].title != source.title:
+        distinct(edit, table)
 
 
 # ---- カラムとキー
@@ -192,6 +311,9 @@ def set_column(edit, table, name, values):
         values.setdefault("type", None)
     elif values.get("type") is not None:
         values.setdefault("reference", None)
+    if values.get("reference") is not None or values.get("type") is not None:
+        # 型を選び直したので、不明ではなくなる
+        values.setdefault("lostReference", None)
     elif "reference" in values and "reference" in columns[place]:
         values["type"] = table.columns[place].type
     columns[place] = merged(columns[place], values)
@@ -303,6 +425,8 @@ def put_rows(edit, table, rows, mode="upsert", before=None):
                                   table=table.name, row=number + 1, key=list(values))
                 found[number] = existing[values]
     new = [item for number, item in enumerate(items) if number not in found]
+    for item in new:
+        edit.refuse(table, item)
     if mode == "replace":
         old = table.rows
         if old == items:
@@ -441,6 +565,7 @@ def change_key(edit, table, to, **options):
 
 OPERATIONS = dict(
     CreateTable=create_table, DuplicateTable=duplicate_table, RenameTable=rename_table, MoveTable=move_table, DeleteTable=delete_table,
+    CreateGroup=create_group, SetGroup=set_group, RenameGroup=rename_group, MoveGroup=move_group, DeleteGroup=delete_group,
     SetTable=set_table, AddColumn=add_column, SetColumn=set_column, RenameColumn=rename_column, MoveColumn=move_column,
     DeleteColumn=delete_column, SetPrimaryKey=set_primary_key, SetSecondaryKey=set_secondary_key, PutRows=put_rows, SetCells=set_cells,
     MoveRows=move_rows, SortRows=sort_rows, DeleteRows=delete_rows, DisableRows=disable_rows, EnableRows=enable_rows, ChangeKey=change_key)

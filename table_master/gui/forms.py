@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QSpinBox, QWidget
 
 from ..core import types
-from .document import TARGETS
+from .document import TARGETS, UNKNOWN
 
 ENUM, REFERENCE = "列挙子", "参照"
 
@@ -31,11 +31,11 @@ def targets(value, inherit=None):
     items = [(text, name) for name, text in TARGETS.items()]
     if inherit is not None:
         items.insert(0, (f"テーブルに従う（{TARGETS[inherit]}）", None))
-    return combo(items, value)
+    return combo(items, value, "どのデータに含めるか。サーバー用は、クライアントのデータに含めません")
 
 
 def titled(table):
-    title = table.data.get("displayName")
+    title = table.data.get("name")
     return f"{table.name}　{title}" if title else table.name
 
 
@@ -57,13 +57,15 @@ class TypeForm(QWidget):
         kind = (ENUM if enum else REFERENCE) if reference else data.get("type", "int")
         layout = QFormLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.kind = combo([*((t, t) for t in types.TYPES), (ENUM, ENUM), (REFERENCE + "（ほかのテーブルのレコード）", REFERENCE)], kind)
+        kind = UNKNOWN if data.get("lostReference") else kind
+        self.kind = combo([*([(UNKNOWN, UNKNOWN)] if kind == UNKNOWN else []), *((t, t) for t in types.TYPES), (ENUM, ENUM), (REFERENCE + "（ほかのテーブルのレコード）", REFERENCE)], kind,
+                          "値の種類。参照と列挙子では、値を一覧から選べます")
         self.kind.setMaxVisibleItems(20)
         self.table = combo((), None, "値を選ぶ先のテーブル")
         self.column = combo((), None, "保存する値のカラム。1 つのカラムだけのユニークなキーから選びます")
         self.display = combo((), None, "画面で値に添えて示すカラム。保存する値は変わりません")
         self.nullable = QCheckBox("null を許す", checked=bool(data.get("nullable")), toolTip="空欄を、値なしとして出力します")
-        self.array = QCheckBox("配列にする", checked=bool(data.get("length")))
+        self.array = QCheckBox("配列にする", checked=bool(data.get("length")), toolTip="1 つのレコードに、同じ型の値を並べて持たせます")
         self.length = QSpinBox(minimum=1, maximum=64, value=data.get("length") or 2, toolTip="要素の数。固定です")
         line = QHBoxLayout()
         line.addWidget(self.array)

@@ -1,8 +1,8 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"displayName": "武器の性能",
-	"description": "アイテムのうち、武器だけが持つ情報",
+	"name": "武器の性能",
+	"memo": "アイテムのうち、武器だけが持つ情報",
 	"columns": [
 		{ "name": "item_id", "reference": { "table": "Item", "column": "id", "display": "name" }, "displayName": "アイテム" },
 		{ "name": "attack", "type": "short", "range": [ 0, 9999 ], "displayName": "攻撃力" },

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 
 from ..core import types
 from ..core.tables import NAME
-from .document import LABELS, write_value
+from .document import LABELS, UNKNOWN, write_value
 from .forms import TypeForm, combo, targets
 from .tips import attach
 
@@ -55,7 +55,7 @@ class Popup(QFrame):
         self.shared = self.table.data.get("definition")
         if self.shared:
             self.form.addRow(QLabel(f"{self.shared} の定義を共有しています。変更は、共有元で行います。"))
-            button = QPushButton(f"{self.shared} を開く", autoDefault=False)
+            button = QPushButton(f"{self.shared} を開く", autoDefault=False, toolTip="共有元のテーブルをタブで開きます")
             button.clicked.connect(self.open_shared)
             self.form.addRow(button)
         else:
@@ -319,13 +319,24 @@ class TypePopup(Popup):
     def build(self):
         self.type = TypeForm(self.window_.session.catalog, self.data, self.column.type)
         self.type.resized = self.resized
+        if lost := self.column.lost:
+            note = QLabel(f"参照先の {lost['table']}.{lost['column']} がなくなりました。前の値は、{self.column.type} として残っています。\n型か参照先を選ぶと、入力できるようになります。",
+                          objectName="warning", textFormat=Qt.TextFormat.PlainText)
+            self.form.addRow(note)
         self.form.addRow(self.type)
 
     def problem(self):
         return self.type.problem()
 
     def operations(self):
-        return self.set_column(self.type.values())
+        if self.type.kind.currentData() == UNKNOWN:
+            return []
+        values = self.type.values()
+        if not self.column.lost:
+            return self.set_column(values)
+        # 残した型と同じ型を選んだ場合も、不明ではなくなる
+        values = {k: v for k, v in values.items() if v is not None and k in ("type", "reference") or v != self.data.get(k) and k not in ("type", "reference")}
+        return [dict(op="SetColumn", table=self.table.name, name=self.column.name, values=values)]
 
 
 class CheckPopup(Popup):
@@ -336,14 +347,15 @@ class CheckPopup(Popup):
         self.low = self.high = self.limit = self.localize = None
         if kind in types.NUMBERS:
             low, high = column.range or (None, None)
-            self.low, self.high = QLineEdit(write_value(low)), QLineEdit(write_value(high))
+            self.low, self.high = (QLineEdit(write_value(v), toolTip=tip) for v, tip in (
+                (low, "入力できる最も小さい値。空なら制限しません"), (high, "入力できる最も大きい値。空なら制限しません")))
             self.form.addRow("最小", self.low)
             self.form.addRow("最大", self.high)
         if kind == "string":
-            self.limit = QLineEdit(write_value(column.maximum_length), placeholderText="上限なし")
+            self.limit = QLineEdit(write_value(column.maximum_length), placeholderText="上限なし", toolTip="入力できる文字の数。空なら制限しません")
             self.form.addRow("文字数の上限", self.limit)
         if kind == "bool":
-            self.default = combo([("なし", None), ("true", True), ("false", False)], column.default)
+            self.default = combo([("なし", None), ("true", True), ("false", False)], column.default, "空欄のときに使う値")
         else:
             self.default = QLineEdit(write_value(column.default), placeholderText="なし",
                                      toolTip='空欄のときに使う値。長さ 0 の文字列は、"" と書きます' if kind == "string" else "空欄のときに使う値")
@@ -391,7 +403,8 @@ class TitlePopup(Popup):
     item = 5
 
     def build(self):
-        self.title = QLineEdit(self.data.get("displayName", ""), placeholderText=self.column.name)
+        self.title = QLineEdit(self.data.get("displayName", ""), placeholderText=self.column.name,
+                               toolTip="画面に示す名前。空なら、カラムの名前を示します")
         self.memo = Memo(self.data.get("description", ""), "カラムの説明。表示名にマウスを重ねると示します。改行は Alt+Enter で入れます")
         self.title.setMinimumWidth(300)
         self.form.addRow("表示名", self.title)

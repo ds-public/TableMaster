@@ -95,9 +95,9 @@ class Describe(Dialog):
         self.setWindowTitle(self.title)
         self.resize(560, 0)
         self.layout_ = layout = QFormLayout(self)
-        self.name = QLineEdit(name, maxLength=NAME_LENGTH, placeholderText="日本語も使えます")
+        self.name = QLineEdit(name, maxLength=NAME_LENGTH, placeholderText="日本語も使えます", toolTip="画面に示す名前。後から変えられます")
         self.memo = QPlainTextEdit(memo, placeholderText="省略できます。プロジェクトのリストで、マウスを重ねると表示します",
-                                   tabChangesFocus=True)
+                                   tabChangesFocus=True, toolTip="プロジェクトの説明。AI が内容を理解する手がかりにもなります")
         self.memo.setFixedHeight(96)
         self.notice = QLabel(objectName="warning", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         layout.addRow("プロジェクト名", self.name)
@@ -144,7 +144,8 @@ class NewProject(Describe):
         super().__init__(parent)
 
     def add_rows(self):
-        self.folder = QLineEdit(maxLength=NAME_LENGTH, placeholderText="半角英数字、ハイフン、アンダースコア")
+        self.folder = QLineEdit(maxLength=NAME_LENGTH, placeholderText="半角英数字、ハイフン、アンダースコア",
+                                toolTip="選んだ場所に作るフォルダの名前")
         self.target = QLabel(wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         for label, widget in (("プロジェクトフォルダ名", self.folder), ("説明", self.memo), ("作成先", self.target)):
             self.layout_.addRow(label, widget)

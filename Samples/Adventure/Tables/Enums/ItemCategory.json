@@ -1,8 +1,8 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"displayName": "アイテム種別",
-	"description": "アイテムの大分類",
+	"name": "アイテム種別",
+	"memo": "アイテムの大分類",
 	"constants": { "name": "name", "value": "id" },
 	"columns": [
 		{ "name": "id", "type": "int", "displayName": "値" },

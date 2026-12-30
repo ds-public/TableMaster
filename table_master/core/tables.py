@@ -5,7 +5,7 @@ documents/01-Specification.md 第 4～8 章に従う。ここで見つける問�
 
 import re
 
-from . import types
+from . import groups, types
 from .problem import Problem, Problems
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
@@ -26,6 +26,8 @@ class Column:
         self.data = data
         self.name = data["name"]
         self.reference = data.get("reference")
+        # 失った参照先。これがある間は型を「不明」とし、値を変えられない。type は、残した値を読み書きするために使う
+        self.lost = data.get("lostReference")
         self.length = data.get("length", 0)
         self.nullable = data.get("nullable", False)
         self.default = data.get("default")
@@ -71,6 +73,11 @@ class Table:
         self.rows = None  # 読み込むまでは None
 
     @property
+    def title(self):
+        """画面に示す名前。"""
+        return self.data.get("name") or self.name
+
+    @property
     def primary(self):
         return self.keys[0] if self.keys and self.keys[0].primary else None
 
@@ -99,9 +106,11 @@ class Catalog:
 
     heads は、名前から（ファイル、Schema の検査と正式な書式への変換を済ませた定義）を得る辞書。
     broken は、定義を読めなかったテーブルの、名前から問題の一覧を得る辞書。
+    layout は、グループと並び順の設定。
     """
 
-    def __init__(self, heads, broken=()):
+    def __init__(self, heads, broken=(), layout=None):
+        self.layout = layout or groups.layout({})
         self.broken = dict(broken)
         self.tables = {}
         for name, (file, data) in heads.items():
@@ -207,6 +216,9 @@ class Catalog:
         data = column.data
         if ("type" in data) == bool(column.reference):
             report("type と reference のどちらか一方だけを書いてください。")
+            return
+        if column.lost and column.reference:
+            report("reference と lostReference の両方は書けません。")
             return
         if column.reference and not self._reference(column, report):
             return

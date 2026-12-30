@@ -15,6 +15,11 @@ from .sheet import CONTROL, LEFT, MIDDLE, MOVES, RIGHT, ROW, SHIFT, Sheet, short
 SYSTEM = 16
 NUMBER, CHECK, MARK = 46, 24, 16
 SIDE = NUMBER + CHECK
+# システム行の見出しの説明
+HEADS = tuple(f"{text}\nセルをダブルクリックすると、設定を開きます" for text in (
+    "出力先: クライアント用、サーバー用、共用のどれに出力するか", "キー: レコードを区別し、検索するためのカラム",
+    "名前: コードで使う、カラムの名前", "型: 値の種類。→ は、ほかのテーブルの参照を示します",
+    "検査: 入力できる値の範囲と、空欄のときに使う既定値", "表示名: 画面に示す、カラムの名前"))
 SAMPLES = 200
 # 選んでいるシステム行から、データへ移るキー
 LEAVING = {*MOVES, *(getattr(Qt.Key, f"Key_{n}") for n in ("PageUp", "PageDown", "Home", "End"))}
@@ -145,7 +150,7 @@ class Grid(Sheet):
         for column in range(first, last + 1):
             info = doc.cells[column][0]
             x, width = self.x(column), self.lefts[column + 1] - self.lefts[column]
-            unused = not table.outputs(info)
+            unused = not table.outputs(info) or bool(info.lost)
             if unused:
                 p.fillRect(QRect(x, self.top, width, bottom - self.top), c["disabled"])
             for row, record in lines:
@@ -243,7 +248,7 @@ class Grid(Sheet):
                     self.draw_mark(p, self.mark_box(cell, y), cell, c)
                 width = min(width, self.x(start + 1) - MARK - seen - 5) if end - start > 1 else width - MARK + 3
             p.setFont(font)
-            p.setPen(c["weak"] if weak else c["text"])
+            p.setPen(c["error_mark" if item == 3 and info.lost else "weak" if weak else "text"])
             if text and width > 4:
                 p.drawText(box, LEFT | MIDDLE, short(font, text, width))
             p.setPen(line)
@@ -515,16 +520,34 @@ class Grid(Sheet):
             return ""
         if x < SIDE:
             if y < self.top:
-                return "システム行をたたむか、開きます" if y >= self.top - SYSTEM - 1 else ""
+                fold = "ここをクリックすると、システム行をたたむか、開きます" if y >= self.top - SYSTEM - 1 else ""
+                return "\n".join(filter(None, (HEADS[self.item_at(y)], fold)))
             return "有効なレコードだけを出力します" if x >= NUMBER else "選んだ行をドラッグすると、順番を変えます" if not self.doc.viewing else ""
         column = self.column_at(x)
         if y >= self.top:
             return self.describe_value(self.row_at(y), column)
         info, index = self.doc.cells[column]
-        item = self.shown[min(y // SYSTEM, len(self.shown) - 1)]
+        item = self.item_at(y)
         if item == 5 and self.mark_box(column).contains(x, y):
-            return "並べ替えと絞り込み"
+            return "並べ替えと絞り込みを設定します"
         return describe_system(self.doc, info, item) + (f"\n要素 {index}" if item == 5 and index is not None else "")
+
+    def item_at(self, y):
+        """その高さに示している、システム行の番号。"""
+        return self.shown[min(y // SYSTEM, len(self.shown) - 1)]
+
+    def spot(self, x, y):
+        if not self.doc.cells or y >= self.y(self.rows()) or x >= self.x(self.columns()):
+            return QRect()
+        if x < SIDE:
+            if y < self.top:
+                return QRect(0, min(y // SYSTEM, len(self.shown) - 1) * SYSTEM, SIDE, SYSTEM)
+            return QRect(NUMBER, self.y(self.row_at(y)), CHECK, ROW) if x >= NUMBER else QRect(0, self.y(self.row_at(y)), NUMBER, ROW)
+        column = self.column_at(x)
+        if y >= self.top:
+            return self.rect(self.row_at(y), column)
+        item, mark = self.item_at(y), self.mark_box(column)
+        return mark if item == 5 and mark.contains(x, y) else self.system_rect(item, column)
 
 
 def describe_system(doc, info, item):
@@ -536,6 +559,8 @@ def describe_system(doc, info, item):
         lines.append(f"非推奨: {info.data['obsolete']}")
     if item == 3 and info.reference:
         lines.append(f"型: {document.actual_type(info)}")
+    if item == 3 and info.lost:
+        lines.append("前の値は残っています。元に戻す操作でも、参照先と型が戻ります")
     if item == 5:
         lines.append(info.data.get("description", ""))
     return "\n".join(filter(None, lines))

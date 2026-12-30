@@ -176,7 +176,7 @@ def test_nothing_private_is_leaked(empty):
     row = lambda n, **items: dict(id=n, name=f"Name{n}", **{f"{w}_column": f"{w}_value{n}" for w in words.values()}, **items)
     empty.put(Shared=table(ID | dict(name=dict(type="string")) | extra, [row(2), row(1), {"#disabled": True} | row(3) | dict(name="DISABLED")], **KEY,
                            secondaryKeys=[dict(name="SERVER_key", columns=["SERVER_column", "id"]), dict(name="HIDDEN_key", columns=["HIDDEN_column"])]),
-              SERVER_table=table(ID, [dict(id=1)], displayName="SERVER_t", target="server"), HIDDEN_table=table(ID, [dict(id=1)], target="none"),
+              SERVER_table=table(ID, [dict(id=1)], name="SERVER_t", target="server"), HIDDEN_table=table(ID, [dict(id=1)], target="none"),
               Only=table(dict(SERVER_only=dict(type="int", target="server")), [dict(SERVER_only=1)]),
               Copy=dict(type="Table", formatVersion=1, target="client", definition="SERVER_table", rows=[]),
               Kinds=table(ID | dict(name=dict(type="string", target="server")), [dict(id=1, name="SERVER_constant")], constants=dict(name="name", value="id"),

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTreeWidget, QTr
 from .tips import Dialog
 
 TOKEN = Qt.ItemDataRole.UserRole
-COMMANDS = dict(save="保存", apply="操作列", put="レコードの書き込み", set="値の変更", create="テーブルの作成", duplicate="テーブルの複製",
+COMMANDS = dict(save="保存", apply="操作列", put="レコードの書き込み", set="値の変更", create="テーブルの追加", duplicate="テーブルの複製",
                 rename="テーブルの改名", delete="テーブルの削除", disable="無効化", enable="有効化", recover="復元")
 COMMANDS |= {"delete-rows": "レコードの削除", "change-key": "キーの変更", "set-project": "プロジェクトの設定"}
 OWNERS = dict(GUI="画面", CLI="AI（CLI）")

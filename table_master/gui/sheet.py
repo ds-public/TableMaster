@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QPlainTextEdit,
 from ..core.problem import Problem, Problems
 from . import clipboard, document, theme
 from .choices import LINES, Choices
+from .tips import HIDING, Tips
 
 Key = Qt.Key
 MOVES = {Key.Key_Left: (0, -1), Key.Key_Right: (0, 1), Key.Key_Up: (-1, 0), Key.Key_Down: (1, 0)}
@@ -82,6 +83,8 @@ class Editor(QPlainTextEdit):
 
     def event(self, event):
         kind = event.type()
+        if kind == QEvent.Type.KeyPress:
+            self.sheet.hide_tips()
         if kind == QEvent.Type.ShortcutOverride and not self.active:
             # 入力していない間は、コピーや元に戻す操作を、表への操作として扱う
             event.ignore()
@@ -93,7 +96,7 @@ class Editor(QPlainTextEdit):
 
     def inputMethodEvent(self, event):
         if not self.active and (event.preeditString() or event.commitString()):
-            if not self.sheet.writable():
+            if not self.sheet.ready():
                 return
             self.begin()
         super().inputMethodEvent(event)
@@ -121,7 +124,7 @@ class Editor(QPlainTextEdit):
         elif key == Key.Key_Space and not held and sheet.toggle():
             pass
         elif not sheet.navigate(key, held) and event.text().isprintable() and event.text() and not held & (CONTROL | ALT):
-            if sheet.writable():
+            if sheet.ready():
                 self.begin()
                 super().keyPressEvent(event)
 
@@ -141,6 +144,7 @@ class Sheet(QAbstractScrollArea):
         self.returning = None  # Tab で移り始めた列
         self.picked = None  # 選んでいるシステム行のセル（行、カラムの最初の列）
         self.drag = None
+        self.pointed = None  # 最後に TIPS を出した説明と範囲
         self.wheel = 0
         self.top = self.left = 0
         self.viewport().setMouseTracking(True)
@@ -220,6 +224,13 @@ class Sheet(QAbstractScrollArea):
 
     def writable(self):
         return bool(self.doc.cells) and self.picked is None
+
+    def ready(self):
+        """入力を始められるか。型が不明なカラムでは、理由を示す。"""
+        if self.writable() and self.doc.cells[self.at(*self.current)[1]][0].lost:
+            self.complain(document.LOST)
+            return False
+        return self.writable()
 
     def info(self):
         """選んでいるセルの、カラムの最初の列。"""
@@ -395,7 +406,7 @@ class Sheet(QAbstractScrollArea):
             r0, r1, c0, c1 = self.region()
             self.select_range((0, c0) if control else (r0, 0), (self.rows() - 1, c1) if control else (r1, self.columns() - 1))
         elif key == Key.Key_Backspace:
-            if self.writable():
+            if self.ready():
                 self.editor.begin()
         else:
             return False
@@ -406,7 +417,7 @@ class Sheet(QAbstractScrollArea):
     def edit(self):
         if self.picked:
             self.ask_system()
-        elif self.writable():
+        elif self.ready():
             self.editor.begin(self.text(*self.current))
 
     def ask_system(self):
@@ -461,6 +472,9 @@ class Sheet(QAbstractScrollArea):
         lines = {}
         for (row, column), value in values.items():
             place, cell = self.at(row, column)
+            if self.doc.cells[cell][0].lost:
+                self.complain(document.LOST, min(row, self.rows() - 1), column)
+                return False
             lines.setdefault(place, {})[cell] = value
         return self.perform(self.doc.put(lines), label) if lines else False
 
@@ -638,14 +652,36 @@ class Sheet(QAbstractScrollArea):
         self.verticalScrollBar().setValue(self.verticalScrollBar().value() - steps)
 
     def viewportEvent(self, event):
-        if event.type() == QEvent.Type.ToolTip:
-            text = self.describe(*event.pos().toTuple()) if theme.tips_enabled() else ""
-            QToolTip.showText(event.globalPos(), text, self) if text else QToolTip.hideText()
+        kind = event.type()
+        if kind == QEvent.Type.ToolTip:
+            # 標準の表示は使わない
             return True
+        if kind == QEvent.Type.MouseMove and event.buttons() == Qt.MouseButton.NoButton:
+            self.show_tips(*event.position().toPoint().toTuple())
+        elif kind in HIDING:
+            self.hide_tips()
+            if kind == QEvent.Type.Leave:
+                self.pointed = None
         return super().viewportEvent(event)
+
+    def show_tips(self, x, y):
+        """マウスのあるセルの説明を、セルの下に出す。押すなどして消した後は、ほかのセルへ移るまで出さない。"""
+        found = self.describe(x, y), self.spot(x, y)
+        if found != self.pointed:
+            self.pointed, (text, rect) = found, found
+            rect = rect.intersected(self.viewport().rect())
+            Tips.shared().show(self.viewport(), text, QRect(self.viewport().mapToGlobal(rect.topLeft()), rect.size()))
+
+    def hide_tips(self):
+        if Tips.shared().target is self.viewport():
+            Tips.shared().hide()
 
     def describe(self, x, y):
         return ""
+
+    def spot(self, x, y):
+        """describe の説明が当てはまる範囲。"""
+        return QRect()
 
     def describe_value(self, row, column):
         """問題の説明と、省いた文字。"""

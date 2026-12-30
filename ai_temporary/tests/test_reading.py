@@ -136,7 +136,7 @@ def test_rows_must_be_the_last_item(empty, last):
 
 def test_change_while_reading_is_found(sandbox):
     project = sandbox.project()
-    sandbox.write("Tables/Enums/ItemCategory.json", dict(CATEGORY, displayName="変更後"))
+    sandbox.write("Tables/Enums/ItemCategory.json", dict(CATEGORY, name="変更後"))
     with pytest.raises(Problem) as caught:
         project.load("ItemCategory")
     assert caught.value.code == "EXTERNAL_MODIFICATION"

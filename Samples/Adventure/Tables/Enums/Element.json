@@ -1,8 +1,8 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"displayName": "属性",
-	"description": "攻撃と防御の属性",
+	"name": "属性",
+	"memo": "攻撃と防御の属性",
 	"constants": { "name": "name", "value": "id" },
 	"columns": [
 		{ "name": "id", "type": "int", "displayName": "値" },

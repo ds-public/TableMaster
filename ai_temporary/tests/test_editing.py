@@ -134,7 +134,7 @@ def test_constant_values_are_assigned_once(sandbox):
     good(put(sandbox, "ItemCategory", [{"id": 9, "name": "Old", "#disabled": True}, dict(name="A"), dict(name="B", display_name="び")]))
     assert [(r["id"], r["name"]) for r in rows(sandbox, "ItemCategory")][3:] == [(9, "Old"), (10, "A"), (11, "B")]
     assert list(rows(sandbox, "ItemCategory")[-1]) == ["id", "name", "display_name"]
-    good(ops(sandbox, dict(op="CreateTable", table="E", data=dict(CATEGORY, rows=[dict(name="X"), dict(name="Y")]))))
+    good(ops(sandbox, dict(op="CreateTable", table="E", data=dict(CATEGORY, name="別の種別", rows=[dict(name="X"), dict(name="Y")]))))
     assert [r["id"] for r in rows(sandbox, "E")] == [0, 1]
 
 
@@ -248,7 +248,7 @@ def test_undo_redo_and_history(sandbox):
     states = [files(sandbox)]
     good(sandbox.run("set", "Item", "--key", "100101", "price_buy=1", "--message", "値下げ"))
     states.append(files(sandbox))
-    good(ops(sandbox, dict(op="CreateTable", table="New", data=table(ID), folder="Sub/Deep")))
+    good(ops(sandbox, dict(op="CreateTable", table="New", data=table(ID), folder="Sub")))
     states.append(files(sandbox))
     good(sandbox.run("set-project", "--compress", "off", "--description", "説明"))
     states.append(files(sandbox))

@@ -1,7 +1,7 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"displayName": "プレイヤーの初期値",
+	"name": "プレイヤーの初期値",
 	"rowMode": "single",
 	"columns": [
 		{ "name": "money", "type": "int", "displayName": "所持金" },

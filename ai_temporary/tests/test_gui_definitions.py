@@ -121,11 +121,18 @@ def test_every_operation_has_a_counterpart(drive, sandbox, tmp_path):
     w.fix_order()
     d.do("delete_rows")
     dialog(d, "copy_table", lambda f: f.name.setText("Copy"))
-    dialog(d, "set_table", lambda f: (f.name.setText("Goods"), f.folder.setCurrentText("Shop/New"), f.shown.setText("商品")))
-    assert w.tab.name == "Goods" and w.session.catalog.tables["Goods"].file == "Tables/Shop/New/Goods.json"
+    dialog(d, "set_table", lambda f: (f.name.setText("Goods"), f.folder.setCurrentText("Shop"), f.shown.setText("商品")))
+    assert w.tab.name == "Goods" and w.session.catalog.tables["Goods"].file == "Tables/Shop/Goods.json"
     d.do("delete_table")
     dialog(d, "new_table", lambda f: f.name.setText("Made"))
     assert w.tab.name == "Made"
+    w.actions_["new_group"] = next(a for a in w.tree_menu(None).actions() if a.text() == "グループを追加…")
+    dialog(d, "new_group", lambda f: (f.name.setText("Kinds"), f.shown.setText("種別")))
+    for group in ("Kinds", "Enums"):
+        w.actions_["set_group"] = next(a for a in w.tree_menu(w.tree.find(group=group)).actions() if a.text() == "グループの設定…")
+        dialog(d, "set_group", lambda f: (f.name.setText(f.group + "2"), f.memo.setPlainText("説明")))
+    w.move_group("Kinds2", "Enums2")
+    w.delete_group("Kinds2")
     used = {item["op"] for item in items}
     assert used == OPERATIONS.keys() - {"ChangeKey"}
     d.do("save")
@@ -528,7 +535,7 @@ def test_making_tables_and_a_relation(drive, empty):
     d.do("save")
     assert empty.run("validate", "--export")["success"] and (empty.root / "Tables/Enums/Color.json").exists()
     found = d.window.tree.findItems("色", Qt.MatchFlag.MatchContains | Qt.MatchFlag.MatchRecursive)
-    assert found and found[0].parent().text(0) == "Enums"
+    assert found and found[0].parent().text(0) == "Enums (1)"
 
 
 @pytest.mark.parametrize("kind", [tables.MULTIPLE, tables.CONSTANTS, tables.SINGLE, tables.SHARING])

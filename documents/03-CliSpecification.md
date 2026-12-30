@@ -50,8 +50,8 @@ tm.bat <コマンド> [対象] [オプション]
 | `capabilities` | 使用できるコマンドと操作の一覧 |
 | `help [コマンド]` | 使い方 |
 | `schema 種別` | JSON Schema 本体 |
-| `list` | テーブルの一覧、表示名、件数、出力先 |
-| `info T` | 定義、実際の型、件数、照合値、参照先、参照元のテーブル |
+| `list` | テーブルの一覧。`id`（テーブル名）、`name`（表示名）、`memo`（説明）、件数、出力先を返す。`groups` に、グループの `id`、`name`、`memo` と、属するテーブルを示す順に返す。`id` が空の項目は、グループに属さないテーブルを表す |
+| `info T` | 定義、実際の型（不明なら `null`）、件数、照合値、参照先、参照元のテーブル |
 | `get T [レコードの指定] [--columns 名前,名前] [--limit N] [--offset N] [--resolve]` | レコード。行番号と有効かどうかを付ける。`--limit` の既定は 100 件とし、条件に合う全件数を `matched` に返す。`--resolve` は、参照先の表示用の値と、既定値を補った値も返す |
 | `refs T [--key 値]` | 参照元のテーブル、カラム、行 |
 | `validate [T] [--export]` | 検査の結果。`--export` は、エクスポートの基準で判定する |
@@ -134,13 +134,29 @@ tm.bat <コマンド> [対象] [オプション]
 | `CreateTable` | `table`、`data`（テーブルの形式） | `folder` |
 | `DuplicateTable` | `table`、`to` | `definitionOnly`、`folder` |
 | `RenameTable` | `table`、`to` | なし |
-| `MoveTable` | `table`、`folder` | なし |
+| `MoveTable` | `table`、`folder` | `before`（末尾は `null`） |
 | `DeleteTable` | `table` | なし |
 | `SetTable` | `table`、`values`（変える項目だけ） | なし |
 
-`folder` は `Tables/` からの相対パスとし、直下は `""` とする。`DuplicateTable` で省略すると、元と同じフォルダに置く。自分自身を参照するカラムは、複製した側でも自分自身を参照する。大文字と小文字だけが違う名前には変えられない。`SetTable` で変えられるのは、`displayName`、`description`、`obsolete`、`target`、`definition`、`rowMode`、`constants` である。`null` を指定すると、項目を消す。`definition` を消した場合は、共有元の定義を複製して持つ。設定した場合は、自身のカラムとキーを捨てて、共有元に従う。
+`folder` は、グループの `id`（フォルダ名）とし、直下は `""` とする。まだないグループも指定できる。`MoveTable` の `before` には、同じグループで、すぐ後ろになるテーブルを指定する。省略すると、順番を指定しない。`DuplicateTable` で省略すると、元と同じフォルダに置く。自分自身を参照するカラムは、複製した側でも自分自身を参照する。大文字と小文字だけが違う名前には変えられない。`SetTable` で変えられるのは、`displayName`、`description`、`obsolete`、`target`、`definition`、`rowMode`、`constants` である。`null` を指定すると、項目を消す。`definition` を消した場合は、共有元の定義を複製して持つ。設定した場合は、自身のカラムとキーを捨てて、共有元に従う。
 
-### 4.2 カラムとキー
+### 4.2 グループ
+
+| 操作 | 必須項目 | 任意項目 |
+| --- | --- | --- |
+| `CreateGroup` | `group` | `name`、`memo` |
+| `SetGroup` | `group`、`values`（`name` と `memo` のうち、変える項目だけ。`null` は項目を消す） | なし |
+| `RenameGroup` | `group`、`to` | なし |
+| `MoveGroup` | `group`、`before`（すぐ後ろになるグループ。末尾は `null`） | なし |
+| `DeleteGroup` | `group` | なし |
+
+- `group` と `to` は、グループの `id` とする。形式は [制作データの形式](02-DataFormat.md#3-管理ファイル) に従う。
+- `RenameGroup` と `DeleteGroup` は、属するテーブルも対象とする。大文字と小文字だけが違う `id` には変えられない。
+- 属するテーブルがあるグループの削除には、確認が必要である。テーブルがなければ、確認なしで消す。
+- テーブルがすべてほかへ移るか消えても、グループは残る。
+- テーブルとグループの表示名を、ほかと重なるものに変えると、`DUPLICATE_NAME` のエラーにする。`DuplicateTable` で作ったテーブルは、表示名のない状態で始まる。
+
+### 4.3 カラムとキー
 
 | 操作 | 必須項目 | 任意項目 |
 | --- | --- | --- |
@@ -154,12 +170,12 @@ tm.bat <コマンド> [対象] [オプション]
 
 - `SetColumn` の `values` では、`null` を指定すると項目を消す。`type` を設定すると `reference` を、`reference` を設定すると `type` を自動で消す。`reference` だけを消した場合は、参照先の型を残す。
 - 参照先のカラムの型を変えると、参照元の値も新しい型に変える。
-- 参照されているテーブル、カラム、キーを消すと、確認のうえ、参照元の参照の設定を外し、型をその時点の型に固定する。値は残す。
+- 参照されているテーブル、カラム、キーを消すと、確認のうえ、参照元のカラムの型を「不明」にする。値は残るが、`type` か `reference` を `SetColumn` で設定するまで、`UNRESOLVED_TYPE` のエラーで値の変更を断る。
 - キーを構成するカラムだけを消した場合など、最後の定義に誤りが残る操作列は、適用しない。
 - 型の変更では、値を失わずに変換できるものだけを変換する。変換できない値があれば、`confirm` がない限り適用しない。承認した場合は、その値を空欄にする。文字列から整数への変換では、`007` のように、元の表記に戻せないものも変換できない値とみなす。
 - 配列を短くして値が失われる場合も同じとする。
 
-### 4.3 レコード
+### 4.4 レコード
 
 | 操作 | 必須項目 | 任意項目 |
 | --- | --- | --- |
@@ -179,8 +195,8 @@ tm.bat <コマンド> [対象] [オプション]
 
 `--confirm` は、コマンド全体の影響を承認する。`--dry-run` では、影響を警告として一覧で返す。
 
-- テーブル、カラム、レコードの削除
-- 参照されているキーを消し、参照元の参照の設定が外れること
+- テーブル、カラム、レコードの削除、テーブルが属するグループの削除
+- 参照先がなくなり、参照元のカラムの型が不明になること
 - 参照されているキーの値の変更、参照されているレコードの無効化
 - 型の変更、配列の短縮で値が失われること
 - `replace` による全レコードの置き換え
@@ -229,7 +245,7 @@ TileMapMaster と同じ番号体系とする。
 | 0 | 成功。警告を含む場合もある | |
 | 1 | 内部エラー、依存パッケージの不足 | `INTERNAL_ERROR`、`MISSING_DEPENDENCY` |
 | 2 | コマンドまたは引数の誤り | `INVALID_ARGUMENT` |
-| 3 | データまたは操作内容の誤り | `INVALID_JSON`、`UNSUPPORTED_VERSION`、`UNKNOWN_TABLE`、`UNKNOWN_COLUMN`、`UNKNOWN_KEY`、`DUPLICATE_NAME`、`STRICT_WARNING`、`NO_HISTORY`、`UNKNOWN_AUTOSAVE`、`HISTORY_NOT_KEPT`、`NOTHING_TO_EXPORT`、[検査のコード](01-Specification.md#9-検査) |
+| 3 | データまたは操作内容の誤り | `INVALID_JSON`、`UNSUPPORTED_VERSION`、`UNKNOWN_TABLE`、`UNKNOWN_COLUMN`、`UNKNOWN_KEY`、`UNKNOWN_GROUP`、`DUPLICATE_NAME`、`STRICT_WARNING`、`NO_HISTORY`、`UNKNOWN_AUTOSAVE`、`HISTORY_NOT_KEPT`、`NOTHING_TO_EXPORT`、[検査のコード](01-Specification.md#9-検査) |
 | 4 | 入出力の失敗 | `READ_FAILED`、`WRITE_FAILED` |
 | 5 | ロック中、または復旧が必要 | `SESSION_LOCKED`、`SESSION_BUSY`、`RECOVERY_REQUIRED` |
 | 6 | 外部変更の検出 | `EXTERNAL_MODIFICATION` |

@@ -4,7 +4,7 @@
 コミット: 9c6f68bce79e0222fcfde4fa1459463c95a9fc22
 """
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -14,7 +14,8 @@ import uuid
 from ..adapters import autosaves, handover, history, json_io, transactions, work
 from ..adapters.files import content, digest, replace, safe
 from ..adapters.locking import FOLDER, access, editing
-from ..adapters.project import NAMES, SUFFIX, TABLES, Project, revision
+from ..adapters.project import NAMES, SUFFIX, TABLES, Project, encode_settings, project_files, revision
+from ..core import groups
 from ..core.forms import encode
 from ..core.problem import Problem, Problems
 from . import operations
@@ -85,9 +86,36 @@ def _commit(root, hashes, changes, extra, checkpoint, **options):
                 raise Problem("EXTERNAL_MODIFICATION", f"{file} が読み込み後に変更されたため、保存を中止しました。", file=file)
 
     state = {STATE: encode(dict(type="ProjectState", formatVersion=1, serial=_serial(root) + 1))}
+    before = _declared(root)
     with access(root, write=True):
         transactions.save(root, changes | extra | state, verify, checkpoint, **options)
+    _tidy(root, before, _declared(root), [file for file, data in changes.items() if data is None])
     history.clean(root)
+
+
+def _declared(root):
+    """管理ファイルに書かれたグループの id。"""
+    try:
+        return {g["id"] for g in json.loads(content(root / project_files(root)[0].name))["groups"] if groups.valid(g["id"])}
+    except (KeyError, IndexError, TypeError, ValueError):
+        return set()
+
+
+def _tidy(root, before, after, deleted):
+    """グループとフォルダを揃える。グループのフォルダを作り、消したグループと、空になったフォルダを消す。
+
+    フォルダがなくても、次に保存するときに作られるため、失敗しても問題にしない。
+    """
+    def parents(ids):
+        return {"/".join(parts[:n]) for parts in (group.split("/") for group in ids if group) for n in range(1, len(parts) + 1)}
+    for group in after:
+        with suppress(OSError, Problem):
+            safe(root, f"{TABLES}/{group}").mkdir(parents=True, exist_ok=True)
+    left = parents(before | {groups.of(file) for file in deleted if file.startswith(f"{TABLES}/")}) - parents(after)
+    for group in sorted(left, key=len, reverse=True):
+        with suppress(OSError, Problem):
+            # 中に何か残っているフォルダは、消せずに残る
+            safe(root, f"{TABLES}/{group}").rmdir()
 
 
 def store(project, changes, command, message, warnings, strict=False, owner="CLI", checkpoint=_ignore):
@@ -154,7 +182,7 @@ def change(root, action, warnings, command, table=None, result=None, message="",
             value = found and (revision(changes[found.file]) if found.file in changes else project.revisions.get(found.file))
         else:
             value = project.revision(changes)
-        data = _result(bool(changes) and not dry_run, edit.files, changes, value, edit.changed_rows() if changes else 0)
+        data = _result(bool(changes) and not dry_run, edit.files | {project.file}, changes, value, edit.changed_rows() if changes else 0)
         if changes and not dry_run:
             store(project, changes, command, message, warnings, strict, checkpoint=checkpoint)
         return data
@@ -186,14 +214,6 @@ def create_project(path, display_name=None, description=None, dry_run=False):
         except OSError as exc:
             raise Problem("WRITE_FAILED", f"{path} にプロジェクトを作成できません。{exc.strerror}") from exc
     return dict(committed=not dry_run, changed=True, project=str(root), createdFiles=[file])
-
-
-def encode_settings(data):
-    problems = []
-    json_io.check("TableProject", data, "INVALID_VALUE", problems.append)
-    if problems:
-        raise Problems(problems)
-    return encode(json_io.canonical("TableProject", data), ("export",))
 
 
 def set_project(root, values, warnings, message="", dry_run=False, strict=False, expected=None, owner="CLI"):

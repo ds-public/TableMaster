@@ -43,7 +43,8 @@ def select(table, target):
 
 
 def described(data):
-    return {k: data[k] for k in ("displayName", "description", "obsolete") if k in data}
+    """表示名と説明。テーブルでは name が識別名を表すため、カラムと同じ名前の項目にそろえる。"""
+    return {k: data[k] for k in ("displayName", "description", "obsolete") if data.get(k) is not None}
 
 
 def schema(project, target, tables, digest):
@@ -51,7 +52,7 @@ def schema(project, target, tables, digest):
     result, names = [], {t.name for t in tables}
     for item in tables:
         table = project.catalog.tables[item.name]
-        data = dict(name=item.name) | described(table.data) | dict(rowMode="single" if item.single else "multiple")
+        data = dict(name=item.name) | described(dict(displayName=table.data.get("name"), description=table.data.get("memo"), obsolete=table.obsolete)) | dict(rowMode="single" if item.single else "multiple")
         if table.source and table.source.name in names:
             data["definition"] = table.source.name
         data["columns"] = []

@@ -10,6 +10,8 @@ from ..core.forms import DISABLED
 TARGETS = dict(shared="共用", client="クライアント", server="サーバー", none="出力しない")
 LABELS = ("出力先", "キー", "名前", "型", "検査", "表示名")
 BLANK = "（空欄）"
+UNKNOWN = "不明"
+LOST = "型が「不明」のため、入力できません。システム行の「型」で、型か参照先を選んでください"
 
 
 # レコードに関わらない問題を示すシステム行。書いていないものは、型の行とする
@@ -52,6 +54,8 @@ def actual_type(column):
 
 
 def kind(column):
+    if column.lost:
+        return UNKNOWN
     if not column.reference:
         return actual_type(column)
     return f"→ {column.reference['table']}.{column.reference['column']}" + actual_type(column).removeprefix(column.type)

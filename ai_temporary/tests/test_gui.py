@@ -625,9 +625,9 @@ def test_table_list(drive, sandbox):
         for n in range(item.childCount()):
             walk(item.child(n))
     walk(d.window.tree.invisibleRootItem())
-    assert "Enums" in texts and any("誤りあり" in text for text in texts)
+    assert "Enums (1)" in texts and any("誤りあり" in text for text in texts)
     d.window.search.setText("money")
-    assert [t for t, item in texts.items() if t and not item.isHidden()] == [t for t in texts if "Money" in t]
+    assert [t for t, item in texts.items() if t and not item.isHidden()] == [d.window.tree.find("InitialMoney").text(0)]
     d.window.pick(next(item for text, item in texts.items() if "Broken" in text))
     assert d.asked and d.window.tab is None
 

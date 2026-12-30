@@ -2,7 +2,7 @@
 
 コピー元: TileMapMaster tile_map_master/adapters/json_io.py
 コミット: 9c6f68bce79e0222fcfde4fa1459463c95a9fc22
-変更点: 実数を Python の float で読む。Schema に合わない内容の診断のコードを、呼び出す側が決める。
+変更点: 実数を Python の float で読む。以前の版の項目の名前を直す。Schema に合わない内容の診断のコードを、呼び出す側が決める。
 """
 
 from functools import cache
@@ -15,6 +15,8 @@ from ..core import forms
 from ..core.problem import Problem
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schema"
+# 以前の版が書いた項目の名前。読み込むときに、今の名前へ直す
+RENAMED = dict(Table=dict(displayName="name", description="memo"))
 KINDS = ("CommandResult", "Operations", "Table", "TableProject")
 
 
@@ -111,6 +113,8 @@ def load(raw, kind, code, report):
     if type(version) is int and version != 1:
         report(Problem("UNSUPPORTED_VERSION", f"formatVersion {version} には対応していません。", value=version))
         return None
+    old = RENAMED.get(kind, {})
+    data = {old[k] if k in old and old[k] not in data else k: v for k, v in data.items()}
     subject = dict(data, rows=[]) if isinstance(data.get("rows"), list) else data
     return data if check(kind, subject, code, report) else None
 

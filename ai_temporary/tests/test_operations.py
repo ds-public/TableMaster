@@ -53,6 +53,13 @@ WRONG = [
     (op("RenameTable", "X", to="Y"), "UNKNOWN_TABLE"), (op("RenameTable", to="Aux"), "INVALID_DEFINITION"),
     (op("MoveTable", folder="a//b"), "INVALID_VALUE"), (op("MoveTable", "X", folder=""), "UNKNOWN_TABLE"),
     (op("DeleteTable", "InventoryItem"), "INVALID_DEFINITION"), (op("DeleteTable", "X"), "UNKNOWN_TABLE"),
+    (op("MoveTable", folder="", before="ItemCategory"), "INVALID_VALUE"), (op("MoveTable", folder="", before="Item"), "INVALID_VALUE"),
+    (dict(op="CreateGroup", group="enums"), "DUPLICATE_NAME"), (dict(op="CreateGroup", group="../a"), "INVALID_VALUE"),
+    (dict(op="CreateGroup", group=""), "INVALID_VALUE"), (dict(op="CreateGroup", group="con"), "INVALID_VALUE"),
+    (dict(op="SetGroup", group="X", values=dict(name="a")), "UNKNOWN_GROUP"), (dict(op="SetGroup", group="Enums", values=dict(id="a")), "INVALID_VALUE"),
+    (dict(op="RenameGroup", group="Enums", to="ENUMS"), "INVALID_VALUE"), (dict(op="RenameGroup", group="Enums", to="Enums/A"), "INVALID_VALUE"),
+    (dict(op="MoveGroup", group="X", before=None), "UNKNOWN_GROUP"), (dict(op="MoveGroup", group="Enums", before="Enums"), "INVALID_VALUE"),
+    (dict(op="RenameGroup", group="X", to="Y"), "UNKNOWN_GROUP"), (dict(op="DeleteGroup", group="X"), "UNKNOWN_GROUP"), (dict(op="DeleteGroup", group=""), "UNKNOWN_GROUP"),
     (op("SetTable", values=dict(target="x")), "INVALID_DEFINITION"), (op("SetTable", values=dict(columns=[])), "INVALID_VALUE"),
     (op("SetTable", values=dict(definition="Storage")), "INVALID_DEFINITION"), (op("SetTable", values=dict(rowMode="single")), "INVALID_DEFINITION"),
     (op("SetTable", values=dict(constants=dict(name="name", value="id"))), "INVALID_DEFINITION"),
@@ -119,7 +126,7 @@ def test_swap_names_and_move(tidy):
     before = files(tidy)
     good(ops(tidy, op("RenameTable", to="Tmp"), op("RenameTable", "ItemCategory", to="Item"), op("RenameTable", "Tmp", to="ItemCategory"),
              op("MoveTable", "Item", folder="")))
-    assert head(tidy, "Item")["displayName"] == "アイテム種別" and column(tidy, "ItemCategory", "category")["reference"]["table"] == "Item"
+    assert head(tidy, "Item")["name"] == "アイテム種別" and column(tidy, "ItemCategory", "category")["reference"]["table"] == "Item"
     assert tidy.check(export=True) == ([], []) and undone(tidy, before)
     # すでにあるフォルダとは、大文字と小文字を合わせる
     assert good(ops(tidy, op("MoveTable", folder="enums")))["createdFiles"] == ["Tables/Enums/Item.json"]
@@ -148,9 +155,9 @@ def test_delete_broken_table(sandbox):
 
 
 def test_set_table(tidy):
-    good(ops(tidy, op("SetTable", values=dict(displayName="道具", description=None, obsolete="使わない", target="client"))))
+    good(ops(tidy, op("SetTable", values=dict(name="道具", memo=None, obsolete="使わない", target="client"))))
     data = head(tidy, "Item")
-    assert (data["displayName"], data["obsolete"], data["target"], "description" in data) == ("道具", "使わない", "client", False)
+    assert (data["name"], data["obsolete"], data["target"], "memo" in data) == ("道具", "使わない", "client", False)
     good(ops(tidy, op("SetTable", "Storage", values=dict(definition=None)), op("AddColumn", "Storage", column=dict(name="x", type="int", default=0))))
     assert [c["name"] for c in head(tidy, "Storage")["columns"]] == ["item_id", "count", "x"] and head(tidy, "Storage")["primaryKey"]
     good(ops(tidy, op("SetTable", "ItemCategory", values=dict(constants=None)), op("SetTable", "ItemCategory", values=dict(constants=dict(name="name", value="id")))))
@@ -251,14 +258,15 @@ def test_switch_between_type_and_reference(tidy):
 
 
 def test_references_are_cut(tidy):
-    """参照されているものを消すと、確認のうえ、参照元の型を固定し、値を残す。"""
+    """参照されているものを消すと、確認のうえ、参照元の型を不明にし、値を残す。"""
     before = files(tidy)
     for items in ([op("DeleteTable")], [op("SetPrimaryKey", key=None)], [op("SetPrimaryKey", key=dict(columns=["id"], unique=False))],
                   [op("SetPrimaryKey", key=dict(columns=["name"])), op("DeleteColumn", name="id")]):
         result = ops(tidy, *items)
         assert failed(result) == "CONFIRMATION_REQUIRED" and any(e.get("column") == "item_id" for e in result["errors"]) and files(tidy) == before
         good(ops(tidy, *items, args=("--confirm",)))
-        assert column(tidy, "InventoryItem", "item_id") == dict(name="item_id", type="long") and rows(tidy, "InventoryItem") == [dict(item_id=100101)]
+        assert column(tidy, "InventoryItem", "item_id") == dict(
+            name="item_id", type="long", lostReference=dict(table="Item", column="id", display="name")) and rows(tidy, "InventoryItem") == [dict(item_id=100101)]
         assert tidy.check()[0] == []
         if items[0]["op"] != "DeleteTable":
             assert column(tidy, "Item", "material_ids")["type"] == "long" and rows(tidy, "Item")[1 if "name" not in str(items) else 0]["name"]
@@ -404,13 +412,13 @@ def stash(sandbox, *items):
 
 def test_recover(tidy):
     before = files(tidy)
-    token = stash(tidy, op("RenameTable", to="Goods"), op("SetTable", "ItemCategory", values=dict(displayName="新")))
+    token = stash(tidy, op("RenameTable", to="Goods"), op("SetTable", "ItemCategory", values=dict(name="新")))
     item, = good(tidy.run("autosaves"))["autosaves"]
     assert item["id"] == token and item["deletedFiles"] == ["Tables/Item.json"] and not item["baseChanged"]
     preview = good(tidy.run("recover", "--id", token, "--dry-run"))
     assert files(tidy) == before
     assert good(tidy.run("recover", "--id", token)) == preview | dict(committed=True)
-    assert head(tidy, "ItemCategory")["displayName"] == "新" and good(tidy.run("autosaves"))["count"] == 0
+    assert head(tidy, "ItemCategory")["name"] == "新" and good(tidy.run("autosaves"))["count"] == 0
     assert good(tidy.run("list"))["revision"] == preview["revision"] and undone(tidy, before)
 
 

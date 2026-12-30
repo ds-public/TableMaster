@@ -1,8 +1,8 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"displayName": "敵が落とすアイテム",
-	"description": "確率をプレイヤーに知られないよう、サーバーだけに出力する",
+	"name": "敵が落とすアイテム",
+	"memo": "確率をプレイヤーに知られないよう、サーバーだけに出力する",
 	"target": "server",
 	"columns": [
 		{ "name": "enemy_id", "reference": { "table": "Enemy", "column": "id", "display": "name" }, "displayName": "敵" },

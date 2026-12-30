@@ -5,12 +5,12 @@ import traceback
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+    QApplication, QCheckBox, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QSplitter, QTabBar, QTabWidget, QVBoxLayout, QWidget)
 
 from ..adapters import handover, settings, view
 from ..application import exporting
 from ..application.session import Session
-from ..core import records, types
+from ..core import groups, records, types
 from ..core.problem import Problem, Problems
 from ..core.validation import TITLES
 from . import help, start, tables, theme
@@ -23,10 +23,10 @@ from .panels import Arrange, Bar, Finder, Sequence
 from .single import Single
 from .system import open_popup
 from .texts import Texts
-from .tips import Tips, attach
+from .tips import SWITCH, Tips, attach, watch
+from .tree import GROUP, NAME, TITLE, Tree
 from .work_lock import WorkLock
 
-NAME = Qt.ItemDataRole.UserRole
 SHOWN = 10
 UNSAVED = "画面の変更を保存できなかったため、書き込めません。利用者に確かめてから再実行してください。"
 WAITING = ("SESSION_LOCKED", "SESSION_BUSY")
@@ -60,8 +60,10 @@ class Window(QMainWindow):
         Tips.enabled = settings.tips()
         self.build()
         self.recolor()
-        attach(self)
         self.work_lock = WorkLock(self)
+        attach(self)
+        # Windows の設定に従っている間は、その変更にも合わせる
+        QApplication.styleHints().colorSchemeChanged.connect(self.show_theme, Qt.ConnectionType.QueuedConnection)
         self.door = QTimer(self, interval=300)
         self.door.timeout.connect(self.check_request)
         self.watch = QTimer(self, interval=1000)
@@ -75,12 +77,16 @@ class Window(QMainWindow):
     # ---- 組み立て
 
     def build(self):
-        self.search = QLineEdit(placeholderText="テーブルを探す", clearButtonEnabled=True, toolTip="名前か表示名の一部で、一覧を絞り込みます")
+        self.search = QLineEdit(placeholderText="テーブルを探す", clearButtonEnabled=True, toolTip="表示名か ID の一部で、一覧を絞り込みます")
         self.search.textChanged.connect(self.narrow)
-        self.tree = QTreeWidget(headerHidden=True, indentation=14)
+        self.tree = Tree()
+        # 一覧を作り直すのは、ドラッグの処理が終わってからにする
+        self.tree.dropped.connect(lambda *place: self.guard(lambda: self.move_table(*place)), Qt.ConnectionType.QueuedConnection)
+        self.tree.group_dropped.connect(lambda *place: self.guard(lambda: self.move_group(*place)), Qt.ConnectionType.QueuedConnection)
+        self.tree.renamed.connect(lambda *change: self.guard(lambda: self.rename_item(*change)), Qt.ConnectionType.QueuedConnection)
+        self.tree.shown = lambda name: bool(self.tab) and self.tab.name == name
         self.tree.itemClicked.connect(self.pick)
         self.tree.itemActivated.connect(self.pick)
-        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self.open_tree_menu)
         side = QWidget()
         layout = QVBoxLayout(side)
@@ -88,8 +94,13 @@ class Window(QMainWindow):
         layout.addWidget(self.search)
         layout.addWidget(self.tree)
         self.tabs = QTabWidget(tabsClosable=True, movable=True, documentMode=True)
+        self.tabs.tabBar().setToolTip("開いているテーブルです。* は、未保存の変更があることを示します\nドラッグすると、並び順を変えます")
+        # Qt が名前を付けた部品は、まとめて組み込むときに除かれる
+        watch(self.tabs.tabBar())
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self.show_tab)
+        # 前面のタブをもう一度押したときも、一覧で場所を示す
+        self.tabs.tabBarClicked.connect(lambda index: index >= 0 and self.tree.point(self.tabs.widget(index).name))
         self.finder = Finder(self)
         right = QWidget()
         layout = QVBoxLayout(right)
@@ -114,6 +125,9 @@ class Window(QMainWindow):
         self.place, self.unsaved = QLabel(), QLabel()
         self.statusBar().addPermanentWidget(self.unsaved)
         self.statusBar().addPermanentWidget(self.place)
+        self.tips_box = QCheckBox("TIPS", checked=Tips.enabled, focusPolicy=Qt.FocusPolicy.NoFocus, toolTip=SWITCH)
+        self.tips_box.clicked.connect(self.change_tips)
+        self.statusBar().addPermanentWidget(self.tips_box)
         self.build_menus()
 
     def build_menus(self):
@@ -150,11 +164,11 @@ class Window(QMainWindow):
             action.setChecked(settings.backup() == minutes)
             group.addAction(action)
         file.addSeparator()
-        add(file, "quit", "終了", self.close, ["Ctrl+Q"])
+        add(file, "quit", "終了", self.close, ["Ctrl+Q"], "TableMaster を終わります。未保存の変更があれば、保存するかを確かめます")
         add(edit, "undo", "元に戻す", lambda: self.step(False), ["Ctrl+Z"], "直前の変更を元に戻します。履歴は、すべてのテーブルで共通です")
         add(edit, "redo", "やり直し", lambda: self.step(True), ["Ctrl+Y", "Ctrl+Shift+Z"], "元に戻した変更を、もう一度行います")
         edit.addSeparator()
-        for key, text, keys, tip in (("cut", "切り取り", "Ctrl+X", ""), ("copy", "コピー", "Ctrl+C", "Excel に貼り付けられる形で写します"),
+        for key, text, keys, tip in (("cut", "切り取り", "Ctrl+X", "選んだセルを写して、空欄にします"), ("copy", "コピー", "Ctrl+C", "Excel に貼り付けられる形で写します"),
                                      ("paste", "貼り付け", "Ctrl+V", "型に合わない値が 1 つでもあれば、全体を貼り付けません"),
                                      ("clear", "値を削除", "Delete", "選んだセルを空欄にします"),
                                      ("fill_down", "下へコピー", "Ctrl+D", "範囲の最初の行の値を、下の行へ写します")):
@@ -162,8 +176,8 @@ class Window(QMainWindow):
         edit.addSeparator()
         add(edit, "sequence", "連番を入力…", self.sequence, (), "選んだ範囲に、開始値と間隔を決めて連番を入れます")
         edit.addSeparator()
-        add(edit, "find", "検索", lambda: self.finder.open(False), ["Ctrl+F"])
-        add(edit, "replace", "置換", lambda: self.finder.open(True), ["Ctrl+H"])
+        add(edit, "find", "検索", lambda: self.finder.open(False), ["Ctrl+F"], "開いているテーブルから、文字を含むセルを探します")
+        add(edit, "replace", "置換", lambda: self.finder.open(True), ["Ctrl+H"], "開いているテーブルの文字を、別の文字に置き換えます")
         add(row, "insert_rows", "行を挿入", lambda: self.act("insert_rows"), ["Ctrl++", "Ctrl+Shift++", "Ctrl+Shift+;"],
             "選んだ行の前に、同じ数の空の行を加えます", True)
         add(row, "delete_rows", "行を削除", lambda: self.act("delete_rows"), ["Ctrl+-"], "選んだ行を削除します", True)
@@ -181,26 +195,35 @@ class Window(QMainWindow):
         column.addSeparator()
         for item, label in enumerate(LABELS):
             add(column, f"system{item}", f"{label}を設定…", lambda item=item: self.set_system(item), (), "システム行のセルの設定を開きます")
-        add(table, "new_table", "新しいテーブル…", self.new_table, ["Ctrl+N"], "テーブルを作ります")
+        add(table, "new_table", "テーブルを追加…", self.new_table, ["Ctrl+N"], "テーブルを加えます")
         add(table, "set_table", "テーブルの設定…", self.set_table, (), "名前、表示名、出力先、行数、定数としての出力などを変えます")
         add(table, "copy_table", "テーブルを複製…", self.copy_table, (), "別の名前で写します")
         add(table, "table_uses", "参照元を一覧する", self.list_table_uses, (), "このテーブルを参照しているカラムを示します")
         table.addSeparator()
         add(table, "delete_table", "テーブルを削除", self.delete_table, (), "テーブルを削除します。保存するまで、ファイルは残ります")
         add(look, "fold", "システム行をたたむ", lambda on: self.sheet.fold(), (), "表示名の行だけを残します", checkable=True)
-        add(look, "hide", "無効な行を隠す", self.hide_disabled, (), "", checkable=True)
+        add(look, "hide", "無効な行を隠す", self.hide_disabled, (), "無効にした行を、表に示しません。データは変わりません", checkable=True)
         look.addSeparator()
-        colors, group = look.addMenu("配色"), QActionGroup(self)
-        for name, text in ((None, "Windows の設定に従う"), ("light", "明るい"), ("dark", "暗い")):
-            action = add(colors, f"theme_{name}", text, lambda on, name=name: self.change_theme(name), (), checkable=True)
-            action.setChecked(settings.theme() == name)
-            group.addAction(action)
-        action = add(look, "tips", "説明（TIPS）を示す", self.change_tips, (), "マウスを重ねた部品の説明を、表示するか切り替えます", checkable=True)
-        action.setChecked(settings.tips())
+        self.add_looks(look)
         guide = bar.addMenu("ヘルプ(&H)")
         for key, text, page in (("manual", "マニュアル", "Manual/index.html"), ("trouble", "困ったとき", "Manual/trouble.html"),
                                 ("release_note", "リリースノート", "ReleaseNote/index.html")):
             add(guide, key, text, lambda page=page: help.open_page(page), (), "ブラウザで開きます")
+
+    def add_looks(self, menu):
+        """配色と TIPS。編集の状態に関わらないため、ポップアップの確定を待たずに切り替える。"""
+        group = QActionGroup(self)
+        for key, text, tip, run, on in (
+                ("theme_light", "ライトモード", "明るい配色にします", lambda: self.change_theme(theme.LIGHT), theme.current == theme.LIGHT),
+                ("theme_dark", "ダークモード", "暗い配色にします", lambda: self.change_theme(theme.DARK), theme.current == theme.DARK),
+                ("tips", "TIPS を表示", SWITCH, self.change_tips, Tips.enabled)):
+            if key == "tips":
+                menu.addSeparator()
+            action = self.actions_[key] = QAction(text, self, checkable=True, checked=on, toolTip=tip)
+            action.triggered.connect(run)
+            menu.addAction(action)
+            if key != "tips":
+                group.addAction(action)
 
     def recolor(self):
         self.setStyleSheet(theme.style())
@@ -211,12 +234,21 @@ class Window(QMainWindow):
 
     def change_theme(self, name):
         settings.save(theme=name)
+        self.show_theme()
+
+    def show_theme(self):
+        """今の配色を画面に反映する。開いているダイアログにも伝わる。"""
+        before = theme.current
         theme.restore()
-        self.recolor()
+        self.actions_[f"theme_{theme.current}"].setChecked(True)
+        if theme.current != before:
+            self.recolor()
 
     def change_tips(self, on):
         settings.save(tips=on)
         Tips.set_enabled(on)
+        self.tips_box.setChecked(on)
+        self.actions_["tips"].setChecked(on)
 
     # ---- 確認と通知
 
@@ -229,6 +261,7 @@ class Window(QMainWindow):
         box.setInformativeText(detail)
         made = [box.addButton(label, QMessageBox.ButtonRole.ActionRole) for label in buttons]
         box.setEscapeButton(made[-1])
+        attach(box)
         self.asking, self.box = True, box
         try:
             box.exec()
@@ -408,53 +441,22 @@ class Window(QMainWindow):
     # ---- テーブルの一覧
 
     def title(self, name):
+        if name == groups.LAYOUT:
+            return "グループと並び順"
         table = self.session.catalog.tables.get(name)
-        return table.data.get("displayName") or name if table else name
+        return table.title if table else name
 
     def fill_tree(self):
-        self.tree.clear()
         self.catalog = self.session and self.session.catalog
-        if not self.session:
-            return
-        catalog, folders = self.session.catalog, {}
-        names = sorted({*catalog.tables, *catalog.broken}, key=str.lower)
-
-        def folder(parts):
-            if not parts:
-                return self.tree.invisibleRootItem()
-            if parts not in folders:
-                item = folders[parts] = QTreeWidgetItem(folder(parts[:-1]), [parts[-1]])
-                item.setExpanded(True)
-                item.setForeground(0, theme.color("weak"))
-            return folders[parts]
-        placed = [(self.session.folder(catalog.tables[name]) if name in catalog.tables else (), name) for name in names]
-        for parts in sorted({parts for parts, _ in placed if parts}):
-            folder(parts)
-        for parts, name in placed:
-            table, marks = catalog.tables.get(name), []
-            if not catalog.usable(name):
-                marks.append("誤りあり")
-            if table and table.obsolete is not None:
-                marks.append("非推奨")
-            if table and not table.outputs():
-                marks.append("出力しない")
-            title = self.title(name)
-            item = QTreeWidgetItem(folder(parts), [title + (f"　{name}" if title != name else "") + "".join(f"　[{mark}]" for mark in marks)])
-            item.setData(0, NAME, name)
-            lines = [name, table.data.get("description", "") if table else "", f"非推奨: {table.obsolete}" if table and table.obsolete else ""]
-            if not catalog.usable(name):
-                problems = [*catalog.broken.get(name, ()), *(table.problems if table else ()), *(table.source.problems if table and table.source else ())]
-                lines += [p.message for p in problems[:SHOWN]]
-                item.setForeground(0, theme.color("warning"))
-            elif marks:
-                item.setForeground(0, theme.color("weak"))
-            item.setToolTip(0, "\n".join(filter(None, lines)))
+        self.tree.fill(self.catalog, self.session and self.session.count)
         self.narrow(self.search.text())
 
     def narrow(self, text):
         def visit(item):
             children = [visit(item.child(n)) for n in range(item.childCount())]
-            seen = any(children) if item.data(0, NAME) is None else text.casefold() in item.text(0).casefold()
+            # 空のグループは、絞り込んでいない間だけ示す
+            words = [item.data(0, TITLE) or "", item.data(0, NAME) or ""]
+            seen = any(children) or not text if item.data(0, NAME) is None else any(text.casefold() in word.casefold() for word in words)
             item.setHidden(not seen)
             return seen
         for n in range(self.tree.topLevelItemCount()):
@@ -480,7 +482,12 @@ class Window(QMainWindow):
 
     def add_tab(self, name):
         tab = Tab(name)
-        self.tabs.addTab(tab, self.title(name))
+        place = self.tabs.addTab(tab, self.title(name))
+        for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
+            # 閉じるボタンは Qt が作る
+            if button := self.tabs.tabBar().tabButton(place, side):
+                button.setToolTip("このタブを閉じます")
+                watch(button)
         return tab
 
     def open_table(self, name):
@@ -506,6 +513,8 @@ class Window(QMainWindow):
         if tab and not tab.sheet:
             self.guard(lambda: self.build_tab(tab))
         self.refresh()
+        if self.tab:
+            self.tree.point(self.tab.name)
 
     def build_tab(self, tab):
         tab.doc = doc = Document(self.session, tab.name)
@@ -558,6 +567,7 @@ class Window(QMainWindow):
             if isinstance(self.sheet, Grid):
                 menu.addSeparator()
                 menu.addActions([self.actions_[key] for key in ("insert_rows", "delete_rows", "enable", "disable")])
+            attach(menu)
             menu.exec(point)
             menu.deleteLater()
 
@@ -566,6 +576,7 @@ class Window(QMainWindow):
         menu = QMenu(self)
         for key in keys:
             menu.addAction(self.actions_[key]) if key else menu.addSeparator()
+        attach(menu)
         menu.exec(point)
         menu.deleteLater()
 
@@ -668,6 +679,11 @@ class Window(QMainWindow):
             tab.stale = True
         if self.catalog is not self.session.catalog:
             self.fill_tree()
+            if self.tab and not self.tree.currentItem():
+                # ID を変えると、選んでいた項目が別のものになる
+                self.tree.point(self.tab.name)
+        else:
+            self.tree.recount(self.session.count)
         self.refresh()
 
     def step(self, redo):
@@ -1108,34 +1124,68 @@ class Window(QMainWindow):
         if self.flush():
             self.apply([dict(op="DeleteTable", table=name or self.tab.name)], "テーブルの削除")
 
-    def open_tree_menu(self, point):
-        """一覧の右クリック。項目が示すテーブルを対象とする。"""
-        if not self.session or not self.flush():
-            return
-        item = self.tree.itemAt(point)
-        name = item.data(0, NAME) if item else None
-        folder = ""
-        if item:
-            parts, each = [], item if name is None else item.parent()
-            while each:
-                parts.insert(0, each.text(0))
-                each = each.parent()
-            folder = "/".join(parts)
-        menu = QMenu(self)
+    def move_table(self, name, group, before):
+        """一覧でのドラッグ。"""
+        if self.session and self.flush() and self.apply([dict(op="MoveTable", table=name, folder=group, before=before)], "テーブルの移動"):
+            self.tree.setCurrentItem(self.tree.find(name))
 
-        def add(text, run, on=True):
+    def move_group(self, group, before):
+        """一覧でのドラッグ。"""
+        if self.session and self.flush() and self.apply([dict(op="MoveGroup", group=group, before=before)], "グループの移動"):
+            self.tree.setCurrentItem(self.tree.find(group=group))
+
+    def rename_item(self, name, group, text):
+        """一覧での、表示名の変更。空なら表示名を消す。"""
+        if self.session and self.flush():
+            change = dict(op="SetGroup", group=group) if name is None else dict(op="SetTable", table=name)
+            self.apply([change | dict(values=dict(name=text or None))], "表示名の変更")
+
+    def new_group(self):
+        if self.flush():
+            self.run_dialog(tables.NewGroup(self))
+
+    def set_group(self, group):
+        if self.flush():
+            self.run_dialog(tables.GroupSettings(self, group))
+
+    def delete_group(self, group):
+        if self.flush():
+            self.apply([dict(op="DeleteGroup", group=group)], "グループの削除")
+
+    def tree_menu(self, item):
+        """一覧の右クリックのメニュー。item がなければ、何もない所とする。"""
+        name, group = (item.data(0, NAME), item.data(0, GROUP)) if item else (None, None)
+        place, menu = self.tree.group_of(item), QMenu(self)
+
+        def add(text, tip, run, on=True):
             action = menu.addAction(text)
+            action.setToolTip(tip)
             action.setEnabled(on)
             action.triggered.connect(lambda: self.guard(run))
         if name:
             usable = self.session.catalog.usable(name)
-            add("開く", lambda: self.open_table(name), usable)
-            add("テーブルの設定…", lambda: self.set_table(name), usable)
-            add("テーブルを複製…", lambda: self.copy_table(name), usable)
-            add("参照元を一覧する", lambda: self.list_table_uses(name), usable)
-            add("テーブルを削除", lambda: self.delete_table(name))
+            add("開く", "テーブルをタブで開きます", lambda: self.open_table(name), usable)
+            add("名前を変更", "表示名を、一覧の中で書き換えます", lambda: self.tree.rename(item), bool(item.flags() & Qt.ItemFlag.ItemIsEditable))
+            add("テーブルの設定…", "ID、表示名、説明、グループなどを変えます", lambda: self.set_table(name), usable)
+            add("テーブルを複製…", "同じ定義のテーブルを、別の名前で作ります", lambda: self.copy_table(name), usable)
+            add("参照元を一覧する", "このテーブルを参照しているカラムを一覧します", lambda: self.list_table_uses(name), usable)
+            add("テーブルを削除", "確認してから、テーブルを消します", lambda: self.delete_table(name))
             menu.addSeparator()
-        add("新しいテーブル…", lambda: self.new_table(folder))
+        add("テーブルを追加…", "このグループに、テーブルを加えます" if place else "テーブルを加えます", lambda: self.new_table(place))
+        menu.addSeparator()
+        add("グループを追加…", "テーブルを分けて置く、グループを加えます", self.new_group)
+        if group is not None:
+            add("名前を変更", "表示名を、一覧の中で書き換えます", lambda: self.tree.rename(item))
+            add("グループの設定…", "ID、表示名、説明を変えます", lambda: self.set_group(group))
+            add("グループを削除", "グループと、属するテーブルを消します。テーブルがあれば、先に確認します", lambda: self.delete_group(group))
+        attach(menu)
+        return menu
+
+    def open_tree_menu(self, point):
+        """一覧の右クリック。"""
+        if not self.session or not self.flush():
+            return
+        menu = self.tree_menu(self.tree.itemAt(point))
         menu.exec(self.tree.viewport().mapToGlobal(point))
         menu.deleteLater()
 
@@ -1201,7 +1251,8 @@ class Window(QMainWindow):
         for number, page in enumerate(self.pages()):
             self.tabs.setTabText(number, self.title(page.name) + (" *" if page.name in dirty else ""))
             self.tabs.setTabToolTip(number, page.name)
-        self.unsaved.setText(f"未保存 {len(dirty)} テーブル" if dirty else "")
+        count = len(dirty - {groups.LAYOUT})
+        self.unsaved.setText(f"未保存 {count} テーブル" if count else "未保存 グループと並び順" if dirty else "")
         self.setWindowTitle(f"{self.session.title}{' *' if dirty else ''}　TableMaster")
         self.inspect()
         self.update_status()

@@ -1,7 +1,7 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"displayName": "敵",
+	"name": "敵",
 	"columns": [
 		{ "name": "id", "type": "int", "displayName": "識別子" },
 		{ "name": "name", "type": "string", "target": "client", "localize": true, "displayName": "名称" },

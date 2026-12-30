@@ -9,7 +9,8 @@ import os
 from pathlib import Path
 import re
 
-from ..core import records
+from ..core import groups, records
+from ..core.forms import encode
 from ..core.problem import Problem, Problems
 from ..core.tables import NAME, Catalog
 from . import json_io
@@ -98,6 +99,15 @@ def revision(data):
     return "sha256:" + digest(data)
 
 
+def encode_settings(data):
+    """管理ファイルの内容。"""
+    problems = []
+    json_io.check("TableProject", data, "INVALID_VALUE", problems.append)
+    if problems:
+        raise Problems(problems)
+    return encode(json_io.canonical("TableProject", data), ("export",))
+
+
 class Project:
     def __init__(self, root, overlay=None):
         """overlay は、保存済みの内容の代わりに使う、ファイルの内容。削除されたものとみなすファイルは None とする。"""
@@ -115,6 +125,8 @@ class Project:
         raw = self._read(self.file)
         self.digest = digest(raw)
         self.data = data = json_io.load(raw, "TableProject", "INVALID_DEFINITION", self._place(problems, self.file))
+        if not problems:
+            self._check_groups(data, self._place(problems, self.file))
         if problems:
             raise Problems(problems)
         self.settings = json_io.filled("TableProject", data)
@@ -124,6 +136,16 @@ class Project:
     def _read(self, file):
         data = self.overlay.get(file)
         return read_bytes(self.root / file, file) if data is None else data
+
+    @staticmethod
+    def _check_groups(data, report):
+        seen = set()
+        for group in (g["id"] for g in data.get("groups", ())):
+            if not groups.valid(group):
+                report(Problem("INVALID_DEFINITION", f"グループの id は、{TABLES}/ の中のフォルダ名にしてください。{group}", value=group))
+            if group.lower() in seen:
+                report(Problem("INVALID_DEFINITION", f"グループの id が重複しています。{group}", value=group))
+            seen.add(group.lower())
 
     def check_folders(self, settings):
         folders = [os.path.normpath(settings["export"][k]).lower() for k in ("client", "server")]
@@ -192,7 +214,7 @@ class Project:
                 broken.setdefault(name, []).extend(problems)
             else:
                 heads[name] = file, self.clean(data)
-        return Catalog(heads, broken)
+        return Catalog(heads, broken, groups.layout(self.data))
 
     @staticmethod
     def clean(data):
@@ -215,6 +237,18 @@ class Project:
         finally:
             if collecting:
                 gc.enable()
+
+    def count(self, table):
+        """有効なレコードの数。読み込んでいなければ、正式な書式のファイルを、解析せずに数える。"""
+        if table.rows is not None:
+            return sum(map(records.enabled, table.rows))
+        raw = self._read(table.file)
+        body = raw[raw.find(MARK) + len(MARK):] if MARK in raw and raw.endswith(ENDS) else b""
+        # 正式な書式では、1 レコードを 1 行に書く。文字列の中の " は \" と書くため、項目の名前と取り違えない
+        total = body.count(b"\n\t\t{")
+        if total and body.count(b"\n") == total + 3:
+            return total - body.count(b'"#disabled": true')
+        return sum(map(records.enabled, json_io.parse(raw).get("rows", ())))
 
     def raw_rows(self, table):
         """型を確かめられないテーブルの、書かれたままのレコード。"""

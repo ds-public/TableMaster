@@ -4,7 +4,7 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QPainter, QPen
 
 from . import document
-from .grid import SYSTEM, describe_system
+from .grid import HEADS, SYSTEM, describe_system
 from .sheet import CONTROL, LEFT, MIDDLE, MOVES, ROW, SHIFT, Sheet, short
 
 # 見出し、示すシステム行の番号（値は None）、はじめの幅
@@ -80,7 +80,7 @@ class Single(Sheet):
         for row in rows:
             record, cell = self.record(row, 0)
             info, index = doc.cells[cell]
-            unused = not doc.table.outputs(info)
+            unused = not doc.table.outputs(info) or bool(info.lost)
             for part, (_, item, _) in enumerate(PARTS):
                 box = QRect(self.x(part), self.y(row), self.lefts[part + 1] - self.lefts[part], ROW)
                 if item is None:
@@ -110,7 +110,7 @@ class Single(Sheet):
                     width -= 46
                 font = self.bold if item == 5 else self.small
                 p.setFont(font)
-                p.setPen(c["weak"] if weak else c["text"])
+                p.setPen(c["error_mark" if item == 3 and info.lost else "weak" if weak else "text"])
                 p.drawText(box.adjusted(5, 0, -5, 0), LEFT | MIDDLE, short(font, text, width))
         p.setPen(line)
         for row in rows:
@@ -226,9 +226,17 @@ class Single(Sheet):
                 self.edit()
 
     def describe(self, x, y):
-        if y < self.top or y >= self.y(self.rows()) or x >= self.x(len(PARTS)):
+        if y >= self.y(self.rows()) or x >= self.x(len(PARTS)):
             return ""
+        item = PARTS[self.part_at(x)][1]
+        if y < self.top:
+            return "値: ゲームで使うデータ" if item is None else HEADS[item]
         row = self.row_at(y)
-        part = self.part_at(x)
-        item = PARTS[part][1]
         return self.describe_value(row, 0) if item is None else describe_system(self.doc, self.doc.cells[row][0], item)
+
+    def spot(self, x, y):
+        if y >= self.y(self.rows()) or x >= self.x(len(PARTS)):
+            return QRect()
+        part = self.part_at(x)
+        top, height = (0, self.top) if y < self.top else (self.y(self.row_at(y)), ROW)
+        return QRect(self.x(part), top, self.sizes[PARTS[part][0]], height)

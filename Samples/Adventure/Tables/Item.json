@@ -1,8 +1,8 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"displayName": "アイテム",
-	"description": "道具、装備、素材の基本情報",
+	"name": "アイテム",
+	"memo": "道具、装備、素材の基本情報",
 	"columns": [
 		{ "name": "id", "type": "int", "displayName": "識別子" },
 		{ "name": "name", "type": "string", "target": "client", "maxLength": 16, "localize": true, "displayName": "名称" },

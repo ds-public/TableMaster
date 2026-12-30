@@ -13,7 +13,6 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
 from ..adapters import settings
-from .tips import Tips
 
 LIGHT, DARK = "light", "dark"
 SCHEMES = {LIGHT: Qt.ColorScheme.Light, DARK: Qt.ColorScheme.Dark}
@@ -66,7 +65,8 @@ QCheckBox::indicator { width:13px; height:13px; border:1px solid $check_edge; bo
 QCheckBox::indicator:hover, QCheckBox::indicator:focus { border-color:$accent; }
 QCheckBox::indicator:checked { background:$selected; image:url("$check"); }
 QCheckBox::indicator:disabled { border-color:$off_text; }
-QPushButton:hover, QMenu::item:selected, QMenuBar::item:selected { background:$hover; }
+QPushButton:hover, QMenu::item:selected, QMenuBar::item:selected { color:$text; background:$hover; }
+QMenu::item:disabled { color:$off_text; }
 QPushButton:checked, QTabBar::tab:selected { background:$checked; border-color:$accent; }
 QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color:$accent; }
 QPushButton:disabled, QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
@@ -85,10 +85,6 @@ current = DARK
 def code(name):
     """用途の名前から、今の配色の色を #RRGGBB で返す。"""
     return COLORS[name][current == LIGHT]
-
-
-def tips_enabled():
-    return Tips.enabled
 
 
 def color(name):

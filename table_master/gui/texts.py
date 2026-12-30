@@ -47,7 +47,7 @@ class Texts(Dialog):
         self.setWindowTitle("ローカライズ対象の一覧")
         self.resize(860, 560)
         layout = QVBoxLayout(self)
-        self.search = QLineEdit(placeholderText="テーブル、キー、カラム、文字列で絞り込む", clearButtonEnabled=True)
+        self.search = QLineEdit(placeholderText="テーブル、キー、カラム、文字列で絞り込む", clearButtonEnabled=True, toolTip="入力した文字を含むものだけを示します")
         layout.addWidget(self.search)
         self.model = Model(self, items)
         self.list = QTableView(showGrid=False, wordWrap=False)

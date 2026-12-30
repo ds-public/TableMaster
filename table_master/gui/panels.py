@@ -42,7 +42,7 @@ class Arrange(Dialog):
             button.clicked.connect(lambda on, other=other: other.setChecked(False))
             line.addWidget(button)
         layout.addLayout(line)
-        self.search = QLineEdit(placeholderText="値を探す", clearButtonEnabled=True)
+        self.search = QLineEdit(placeholderText="値を探す", clearButtonEnabled=True, toolTip="入力した文字を含む値だけを、一覧に示します")
         layout.addWidget(self.search)
         self.every = QCheckBox("すべて選ぶ", toolTip="一覧に見えている値を、まとめて選ぶか、外します")
         layout.addWidget(self.every)
@@ -128,7 +128,7 @@ class Sequence(Dialog):
         self.setWindowTitle("連番を入力")
         self.column, self.count = column, count
         layout = QFormLayout(self)
-        self.start, self.step = QLineEdit(str(start)), QLineEdit("1")
+        self.start, self.step = QLineEdit(str(start), toolTip="最初のセルに入れる値"), QLineEdit("1", toolTip="次のセルへ進むごとに足す値。負の値も使えます")
         layout.addRow("開始値", self.start)
         layout.addRow("間隔", self.step)
         self.notice = QLabel(wordWrap=True)
@@ -207,7 +207,8 @@ class Finder(QWidget):
         self.window_ = window
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 3, 8, 3)
-        self.word, self.other = QLineEdit(placeholderText="検索する文字"), QLineEdit(placeholderText="置き換える文字")
+        self.word, self.other = (QLineEdit(placeholderText=text, toolTip=tip) for text, tip in (
+            ("検索する文字", "開いているテーブルの、見えている行から探します"), ("置き換える文字", "空なら、一致した文字を消します")))
         self.notice = QLabel()
         self.replacing = []
         for widget in (self.word, self.other):

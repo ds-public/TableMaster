@@ -1,6 +1,6 @@
 """保存済みデータの取得と検査。結果は JSON にできる辞書で返す。"""
 
-from ..core import records, selection, validation
+from ..core import groups, records, selection, validation
 from ..core.problem import Problem, Problems
 
 
@@ -13,14 +13,15 @@ def list_tables(project, warnings):
         except Problems as exc:
             # 1 つのテーブルの誤りで、ほかのテーブルを調べられなくなることを防ぐ
             warnings += exc.items
-            result.append(dict(name=name, broken=True))
+            result.append(dict(id=name, broken=True))
             continue
         table = catalog.tables[name]
-        result.append(dict(name=name, displayName=table.data.get("displayName"), file=table.file, target=table.target,
+        result.append(dict(id=name, name=table.data.get("name"), memo=table.data.get("memo"), file=table.file, target=table.target,
                            **counts(table), **({"obsolete": table.obsolete} if table.obsolete else {})))
         table.rows = None
-    return dict(project=project.name, displayName=project.settings["displayName"], root=str(project.root),
-                revision=project.revision(), tables=result)
+    members = groups.tables(catalog)
+    return dict(project=project.name, displayName=project.settings["displayName"], root=str(project.root), revision=project.revision(), tables=result,
+                groups=[groups.info(catalog, group) | dict(tables=members.get(group, [])) for group in ("", *groups.known(catalog))])
 
 
 def counts(table):
@@ -30,9 +31,9 @@ def counts(table):
 def info(project, name):
     project.load(name)
     catalog, table = project.catalog, project.catalog.tables[name]
-    columns = [column.canonical() | dict(resolvedType=column.type, outputs=list(table.outputs(column))) for column in table.columns]
+    columns = [column.canonical() | dict(resolvedType=None if column.lost else column.type, outputs=list(table.outputs(column))) for column in table.columns]
     keys = [dict(name=k.name, primary=k.primary, unique=k.unique, columns=list(k.columns)) for k in table.keys]
-    return dict(name=name, file=table.file, revision=project.revisions[table.file], **counts(table),
+    return dict(id=name, file=table.file, revision=project.revisions[table.file], **counts(table),
                 definition={k: v for k, v in table.data.items() if k not in ("columns", "primaryKey", "secondaryKeys")},
                 columns=columns, keys=keys, referencesTo=catalog.targets(table),
                 referencedBy=list(dict.fromkeys(t.name for t, _ in catalog.referrers(name))))

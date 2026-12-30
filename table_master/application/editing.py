@@ -7,7 +7,8 @@
 import copy
 
 from ..adapters import json_io
-from ..core import records, selection, types, validation
+from ..adapters.project import encode_settings
+from ..core import groups, records, selection, types, validation
 from ..core.problem import Problem, Problems
 from ..core.tables import Catalog
 
@@ -69,7 +70,11 @@ class Edit:
         columns は（テーブル名の集まり、変えるカラム名、新しいカラム名）とする。
         """
         old, renamed = self.catalog, renamed or {}
-        new, back = Catalog(heads, old.broken if broken is None else broken), {b: a for a, b in renamed.items()}
+        new, back = Catalog(heads, old.broken if broken is None else broken, old.layout), {b: a for a, b in renamed.items()}
+        # 消したテーブルを、並び順から除く。はじめからない名前には触れない
+        order = [renamed.get(n, n) for n in old.layout["tableOrder"] if renamed.get(n, n) in new.tables or n not in old.tables]
+        if order != old.layout["tableOrder"]:
+            new.layout = old.layout | dict(tableOrder=order)
         changed = {name for name, table in new.tables.items()
                    if (previous := old.tables.get(back.get(name, name))) and (table.file, table.data) != (previous.file, previous.data)}
         for name, table in new.tables.items():
@@ -210,7 +215,10 @@ class Edit:
         return heads
 
     def cut(self, heads, family, broken=None):
-        """family のテーブルから参照先がなくなる定義に入れ替え、参照元の設定を外す。型は、今の型に固定する。"""
+        """family のテーブルから参照先がなくなる定義に入れ替え、参照元の型を「不明」にする。
+
+        値を失わないように、今の型と、失った参照先を残す。
+        """
         new = Catalog(heads, self.catalog.broken if broken is None else broken)
         for name, (file, data) in list(heads.items()):
             columns = list(data.get("columns", ()))
@@ -223,8 +231,8 @@ class Edit:
                     continue
                 after = new.tables.get(reference["table"])
                 if not after or not after.unique_alone(reference["column"]) or reference["column"] not in after.column:
-                    columns[number] = {k: v for k, v in item.items() if k != "reference"} | dict(type=column.type)
-                    self.confirm(f"{name}.{column.name} の参照の設定を外し、型を {column.type} に固定します。", table=name, column=column.name)
+                    columns[number] = {k: v for k, v in item.items() if k != "reference"} | dict(type=column.type, lostReference=reference)
+                    self.confirm(f"{name}.{column.name} の参照先がなくなり、型が「不明」になります。値は残りますが、型を選び直すまで入力できません。", table=name, column=column.name)
                 elif "display" in reference and reference["display"] not in after.column:
                     columns[number] = item | dict(reference={k: v for k, v in reference.items() if k != "display"})
                     self.confirm(f"{name}.{column.name} の、表示に使うカラムの設定を外します。", table=name, column=column.name)
@@ -232,9 +240,29 @@ class Edit:
                 heads[name] = file, self.checked(name, data | dict(columns=columns))
         self.redefine(heads, broken=broken)
 
-    def remove(self, name):
+    def arrange_layout(self, **values):
+        """グループか並び順の設定を入れ替える。"""
+        layout = self.catalog.layout | values
+        if layout != self.catalog.layout:
+            # 定義は変わらないため、作り直さずに、設定だけが違う複製にする
+            self.project.catalog = copy.copy(self.catalog)
+            self.catalog.layout = layout
+
+    def keep_group(self, before):
+        """テーブルがなくなっても、グループを、順番も変えずに残す。before は、変更前の全グループの設定。"""
+        known = groups.known(self.catalog)
+        if any(g["id"] not in known for g in before):
+            self.arrange_layout(groups=before)
+
+    def remove(self, *names):
         """テーブルを消す。読めないファイルも消せる。"""
-        table, broken = self.catalog.tables.get(name), dict(self.catalog.broken)
+        broken = dict(self.catalog.broken)
+        for name in names:
+            self._remove(name, broken)
+        self.cut({n: head for n, head in self.heads().items() if n not in names}, {n for n in names if n in self.catalog.tables}, broken)
+
+    def _remove(self, name, broken):
+        table = self.catalog.tables.get(name)
         files = {p.place["file"] for p in broken.pop(name, ())}
         if not table and not files:
             self.catalog.require(name)
@@ -246,7 +274,6 @@ class Edit:
             if name not in self.created:
                 self.removed += count
         self.confirm(f"{name} を削除します。" + (f"レコードは {count} 件あります。" if count else ""), table=name, **({"value": count} if count else {}))
-        self.cut({n: head for n, head in self.heads().items() if n != name}, {name} if table else set(), broken)
 
     # ---- レコード
 
@@ -287,6 +314,7 @@ class Edit:
         before, explicit, changed, disabled = {}, set(), [], []
         for row, values in updates:
             new = {k: v for k, v in values.items() if row.get(k) != v or type(row.get(k)) is not type(v)}
+            self.refuse(table, new)
             explicit.update((id(row), name) for name in values)
             if not new:
                 continue
@@ -309,6 +337,14 @@ class Edit:
             self._follow(table, name, items, explicit)
         if disabled:
             self._orphans(table, disabled, "無効にする")
+
+    @staticmethod
+    def refuse(table, values):
+        """型が不明なカラムの値を変えさせない。"""
+        for column in table.columns:
+            if column.lost and column.name in values:
+                raise Problem("UNRESOLVED_TYPE", f"{table.name}.{column.name} は、参照先がなくなり、型が不明です。SetColumn で、型か参照先を設定してから変えてください。",
+                              table=table.name, column=column.name)
 
     def _orphans(self, table, rows, title):
         """参照できなくなるレコードについて、参照元の件数を数えて、確認の対象に加える。値は変えない。"""
@@ -443,6 +479,9 @@ class Edit:
             data = records.write(table)
             if table.file not in self.files or project.revisions.get(table.file) != project.revision_of(data):
                 result[table.file] = data
+        layout = json_io.canonical("TableProject", project.data | self.catalog.layout)
+        if layout != json_io.canonical("TableProject", project.data | groups.layout(project.data)):
+            result[project.file] = encode_settings(layout)
         written = {file.lower(): file for file, data in result.items() if data is not None}
         for file, data in result.items():
             if data is None and file.lower() in written:

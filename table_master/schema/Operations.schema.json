@@ -48,7 +48,7 @@
 				},
 				"folder": {
 					"type": "string",
-					"description": "Tables/ からの相対パス"
+					"description": "グループの id。空なら、どのグループにも入れない"
 				}
 			},
 			"required": [
@@ -192,7 +192,14 @@
 				},
 				"folder": {
 					"type": "string",
-					"description": "Tables/ からの相対パス"
+					"description": "グループの id。空なら、どのグループにも入れない"
+				},
+				"before": {
+					"type": [
+						"string",
+						"null"
+					],
+					"description": "同じグループの、すぐ後ろになるテーブル。null は末尾"
 				}
 			},
 			"required": [
@@ -218,6 +225,135 @@
 			],
 			"additionalProperties": false
 		},
+		"CreateGroup": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "CreateGroup"
+				},
+				"group": {
+					"type": "string",
+					"description": "グループの id。Tables/ の中のフォルダ名"
+				},
+				"name": {
+					"type": "string",
+					"minLength": 1
+				},
+				"memo": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": [
+				"op",
+				"group"
+			],
+			"additionalProperties": false
+		},
+		"SetGroup": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "SetGroup"
+				},
+				"group": {
+					"type": "string",
+					"description": "グループの id。Tables/ の中のフォルダ名"
+				},
+				"values": {
+					"type": "object",
+					"minProperties": 1,
+					"properties": {
+						"name": {
+							"type": [
+								"string",
+								"null"
+							],
+							"minLength": 1
+						},
+						"memo": {
+							"type": [
+								"string",
+								"null"
+							],
+							"minLength": 1
+						}
+					},
+					"additionalProperties": false,
+					"description": "変える項目だけを書く。null は項目を消す"
+				}
+			},
+			"required": [
+				"op",
+				"group",
+				"values"
+			],
+			"additionalProperties": false
+		},
+		"RenameGroup": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "RenameGroup"
+				},
+				"group": {
+					"type": "string",
+					"description": "グループの id。Tables/ の中のフォルダ名"
+				},
+				"to": {
+					"type": "string",
+					"description": "グループの id。Tables/ の中のフォルダ名"
+				}
+			},
+			"required": [
+				"op",
+				"group",
+				"to"
+			],
+			"additionalProperties": false
+		},
+		"MoveGroup": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "MoveGroup"
+				},
+				"group": {
+					"type": "string",
+					"description": "グループの id。Tables/ の中のフォルダ名"
+				},
+				"before": {
+					"type": [
+						"string",
+						"null"
+					],
+					"description": "すぐ後ろになるグループの id。null は末尾"
+				}
+			},
+			"required": [
+				"op",
+				"group",
+				"before"
+			],
+			"additionalProperties": false
+		},
+		"DeleteGroup": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "DeleteGroup"
+				},
+				"group": {
+					"type": "string",
+					"description": "グループの id。Tables/ の中のフォルダ名"
+				}
+			},
+			"required": [
+				"op",
+				"group"
+			],
+			"additionalProperties": false
+		},
 		"SetTable": {
 			"type": "object",
 			"properties": {
@@ -231,8 +367,8 @@
 					"type": "object",
 					"minProperties": 1,
 					"properties": {
-						"displayName": {},
-						"description": {},
+						"name": {},
+						"memo": {},
 						"obsolete": {},
 						"target": {},
 						"definition": {},
