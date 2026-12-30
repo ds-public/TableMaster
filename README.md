@@ -21,7 +21,7 @@ Python を更新した場合と、フォルダを移した場合は、`setup.bat
 2. `tm-gui.bat` をダブルクリックし、「リストに無い既存のプロジェクトフォルダを選ぶ」で、コピーの中の `Adventure.tm.json` を選びます。
 3. 左の一覧から「アイテム」を開きます。
 
-図のある[マニュアル](Manual/index.html)と[更新履歴](ReleaseNote/index.html)は、画面の「ヘルプ」から、ブラウザで開けます。
+図のある[マニュアル](https://ds-public.github.io/TableMaster/Manual/)と[更新履歴](https://ds-public.github.io/TableMaster/ReleaseNote/)は、ブラウザで読めます。導入した後は、画面の「ヘルプ」からも開けます。
 
 ## AI に作ってもらう
 
