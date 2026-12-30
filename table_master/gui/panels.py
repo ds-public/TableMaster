@@ -4,10 +4,12 @@ import re
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
+    QCheckBox, QComboBox, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
     QWidget)
 
-from ..core import types
+from ..adapters.settings import SCALES
+from ..core import records, types
+from ..core.forms import DUPLICATE
 from . import document
 from .tips import Dialog
 
@@ -50,7 +52,7 @@ class Arrange(Dialog):
         layout.addWidget(self.list, 1)
         self.notice = QLabel(objectName="warning", wordWrap=True)
         layout.addWidget(self.notice)
-        rows, allowed = doc.table.rows, doc.filters.get(cell)
+        rows, allowed = records.data(doc.table.rows), doc.filters.get(cell)
         # ほかの列の絞り込みで見えない値は、一覧に出さない
         others = {c: v for c, v in doc.filters.items() if c != cell}
         values = {}
@@ -157,43 +159,74 @@ class Sequence(Dialog):
             self.accept()
 
 
+class Scale(QComboBox):
+    """行の縦幅の倍率。"""
+
+    def __init__(self):
+        super().__init__(toolTip="システム行とデータの行の高さを変えます。すべてのテーブルに共通です。表の上で Ctrl を押しながらホイールを回しても変えられます")
+        for percent in SCALES:
+            self.addItem(f"{percent} %", percent)
+        self.setMaxVisibleItems(len(SCALES))
+
+    def wheelEvent(self, event):
+        # 通りすがりのホイールで変えない
+        event.ignore()
+
+
 class Bar(QWidget):
-    """表の上の帯。無効な行の表示と、並べ替えと絞り込みの状態。"""
+    """表の上の帯。システム行と無効な行の表示、行の縦幅、並べ替えと絞り込みの状態。1 行だけのテーブルでは、行の縦幅だけを示す。"""
 
     hide_changed = Signal(bool)
+    fold_changed = Signal()
+    stripe_changed = Signal(bool)
+    scale_changed = Signal(int)
     fixed = Signal()
     cleared = Signal()
 
-    def __init__(self):
+    def __init__(self, single=False):
         super().__init__(objectName="bar")
         # ボタンの有無で高さが変わると、表が動いて見える
         self.setFixedHeight(32)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 2, 8, 2)
+        self.folding = QCheckBox("システム行をたたむ", toolTip="表示名の行だけを残します")
         self.hiding = QCheckBox("無効な行を隠す", toolTip="無効にした行を、表に示しません。データは変わりません")
+        self.striping = QCheckBox("1 行ごとに色を変える", toolTip="有効な行の下地を、2 色で交互に示します。すべてのテーブルに共通です")
+        self.scale = Scale()
         self.state = QLabel()
         self.fix = QPushButton("この順番で並べ替えを確定", toolTip="見えている並び順を、保存する順番にします。絞り込みで見えない行も、同じ規則で並べ替えます")
         self.clear = QPushButton("並べ替えと絞り込みを解除", toolTip="保存する順番で、すべての行を示します")
         self.amount = QLabel()
-        for widget in (self.hiding, self.state, self.fix, self.clear):
+        for widget in (self.folding, self.hiding, self.striping, QLabel("行の縦幅"), self.scale, self.state, self.fix, self.clear):
             widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             layout.addWidget(widget)
         layout.addStretch()
         layout.addWidget(self.amount)
+        self.folding.clicked.connect(lambda: self.fold_changed.emit())
         self.hiding.toggled.connect(self.hide_changed)
+        self.striping.clicked.connect(self.stripe_changed)
+        self.scale.activated.connect(lambda index: self.scale_changed.emit(self.scale.itemData(index)))
         self.fix.clicked.connect(self.fixed)
+        self.single = single
+        if single:
+            for widget in (self.folding, self.hiding, self.striping, self.state, self.fix, self.clear, self.amount):
+                widget.hide()
         self.clear.clicked.connect(self.cleared)
 
     def refresh(self, doc):
+        if self.single:
+            return
         title = lambda cell: document.system(doc.table, doc.cells[cell][0], 5)[0] + ("" if doc.cells[cell][1] is None else f"[{doc.cells[cell][1]}]")
         parts = [f"並べ替え: {title(doc.sort[0])} {'▼' if doc.sort[1] else '▲'}"] if doc.sort else []
         parts += [f"絞り込み: {'、'.join(map(title, doc.filters))}"] if doc.filters else []
         self.state.setText("　".join(parts))
         self.fix.setVisible(bool(doc.sort) and doc.cells[doc.sort[0]][1] is None)
         self.clear.setVisible(bool(parts))
-        total, seen = len(doc.table.rows), len(doc.order)
-        off = sum(not doc.enabled(n) for n in range(seen))
-        self.amount.setText(("" if seen == total else f"{seen} / ") + f"{total} 行" + (f"（無効 {off}）" if off else ""))
+        rows, repeated = records.data(doc.table.rows[n] for n in doc.order), len(doc.repeated)
+        total, seen = len(records.data(doc.table.rows)), len(rows)
+        off = sum(not records.enabled(row) for row in rows if DUPLICATE not in row)
+        notes = "、".join([f"無効 {off}"] * bool(off) + [f"キーの重複 {repeated}"] * bool(repeated))
+        self.amount.setText(("" if seen == total else f"{seen} / ") + f"{total} 行" + (f"（{notes}）" if notes else ""))
         self.hiding.blockSignals(True)
         self.hiding.setChecked(doc.hide_disabled)
         self.hiding.blockSignals(False)
@@ -259,6 +292,8 @@ class Finder(QWidget):
             super().keyPressEvent(event)
 
     def matches(self, sheet, row, column):
+        if (label := sheet.heading(row)) is not None:
+            return column == 0 and self.word.text().casefold() in label.casefold()
         record, cell = sheet.record(row, column)
         value = sheet.doc.value(record, cell)
         return value is not None and self.word.text().casefold() in sheet.doc.present(sheet.doc.cells[cell][0], value).casefold()
@@ -287,6 +322,8 @@ class Finder(QWidget):
         """{位置: 置き換えた値}。型に合わないものがあれば、理由を示して None を返す。"""
         pattern, result = re.compile(re.escape(self.word.text()), re.IGNORECASE), {}
         for place in places:
+            if sheet.heading(place[0]) is not None or sheet.doc.locked(*sheet.at(*place)):
+                continue
             record, cell = sheet.record(*place)
             text = sheet.doc.text(record, cell)
             if text == '""' and sheet.doc.value(record, cell) == "":

@@ -7,6 +7,10 @@ canonical と filled のコピー元: TileMapMaster tile_map_master/core/forms.p
 import json
 
 DISABLED = "#disabled"
+LABEL = "#label"  # 区切りの行の文字。ほかの項目を持たない
+DUPLICATE = "#duplicate"  # ユニークなキーがほかのレコードと重なり、直すまで無効として扱う印
+# レコードの先頭に、この順で書く
+MARKS = (DISABLED, DUPLICATE, LABEL)
 
 
 def canonical(schema, data):

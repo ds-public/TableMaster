@@ -87,12 +87,45 @@
 						"null"
 					],
 					"minimum": 1
+				},
+				"allowDuplicates": {
+					"type": "boolean",
+					"default": false
 				}
 			},
 			"required": [
 				"op",
 				"table",
 				"rows"
+			],
+			"additionalProperties": false
+		},
+		"SetLabel": {
+			"type": "object",
+			"properties": {
+				"op": {
+					"const": "SetLabel"
+				},
+				"table": {
+					"type": "string"
+				},
+				"rows": {
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"type": "integer",
+						"minimum": 1
+					}
+				},
+				"label": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"op",
+				"table",
+				"rows",
+				"label"
 			],
 			"additionalProperties": false
 		},

@@ -29,9 +29,11 @@ COLORS = dict(
     check_edge=("#F2F7FC", "#5D6B7A"),
     splitter=("#3B485B", "#BCC7D3"), track=("#101722", "#DCE3EA"), handle=("#52657D", "#9AA9BA"),
     tip=("#283548", "#FFFFFF"), notice=("#FFCE65", "#6B4A00"),
+    # 一覧の、テーブルの種類の印
+    several=("#6FB4FF", "#1C62B8"), single=("#F0B04A", "#9A5600"), enum=("#C9A2FF", "#7A3DBF"),
     # 表
     head=("#1E2733", "#EDF1F5"), line=("#324052", "#C9D1DA"), edge=("#8997A9", "#5D6B7A"), select=("#1B4A4C", "#CFE8E5"),
-    disabled=("#1B2330", "#E3E7EC"), badge=("#5A3B12", "#F6DDBB"), badge_text=("#FFCE8A", "#7A3B00"),
+    disabled=("#1B2330", "#E3E7EC"), heading=("#1D4A75", "#BCD9F7"), append=("#1D3322", "#E6F3DC"), stripe=("#13263A", "#EDF5FC"), label=("#3B3468", "#DAD5F3"), label_text=("#EFEBFF", "#33286B"), badge=("#5A3B12", "#F6DDBB"), badge_text=("#FFCE8A", "#7A3B00"),
     error=("#4E2230", "#FADADF"), error_mark=("#FF7D90", "#B8203B"), caution=("#453814", "#FBEFC4"), caution_mark=("#F2C14E", "#8A5A00"),
 )
 
@@ -67,6 +69,7 @@ QCheckBox::indicator:checked { background:$selected; image:url("$check"); }
 QCheckBox::indicator:disabled { border-color:$off_text; }
 QPushButton:hover, QMenu::item:selected, QMenuBar::item:selected { color:$text; background:$hover; }
 QMenu::item:disabled { color:$off_text; }
+QMenu::separator { height:1px; background:$button_edge; margin:4px 6px; }
 QPushButton:checked, QTabBar::tab:selected { background:$checked; border-color:$accent; }
 QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color:$accent; }
 QPushButton:disabled, QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {

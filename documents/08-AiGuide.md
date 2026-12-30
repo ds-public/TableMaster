@@ -44,6 +44,7 @@ $env:TABLEMASTER_PROJECT = "D:\Game\Adventure"
 | 複数のテーブルやカラムを、まとめて変える | `apply` に操作列を渡す。すべて成功した場合だけ保存される |
 | テーブルを分ける、並べる | `apply` で `CreateGroup`、`SetGroup`、`MoveGroup`、`MoveTable` を使う |
 | 参照されている ID を変える | `change-key`。参照元も変わる |
+| レコードを区切って見やすくする | `label`。まとめて加える場合は、`put` の入力に `{ "#label": "文字" }` を混ぜる |
 | 使わなくなったレコードを残す | `disable`。消す場合は `delete-rows` |
 
 新しいプロジェクトは `create-project` で作り、参照し合うテーブルは、1 つの操作列の `CreateTable` でまとめて作る。見本 `Samples/Adventure` は、列挙子、参照、配列、1 行だけのテーブル、定義の共有を含む、書き方の例になる。

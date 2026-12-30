@@ -16,6 +16,14 @@ def _table(data):
     whole = lambda value: type(value) is int and 0 <= value < 1 << 31
     result = {key: data[key] for key in ("row", "column", "top", "left") if whole(data.get(key))}
     result |= {key: data[key] for key in ("folded", "hideDisabled") if type(data.get(key)) is bool}
+    frozen = data.get("frozen")
+    # 固定した行の最初と、最後の次、同じく列
+    if isinstance(frozen, list) and len(frozen) == 4 and all(map(whole, frozen)) and frozen[0] <= frozen[1] and frozen[2] <= frozen[3]:
+        result["frozen"] = tuple(frozen)
+    # 折り畳んだラベルの、文字と、同じ文字の中での順番
+    closed = data.get("closed")
+    if isinstance(closed, list):
+        result["closed"] = [tuple(item) for item in closed if isinstance(item, list) and len(item) == 2 and isinstance(item[0], str) and whole(item[1])]
     widths = data.get("widths")
     if isinstance(widths, dict):
         result["widths"] = {name: value for name, value in widths.items() if whole(value) and 8 <= value <= 4000}

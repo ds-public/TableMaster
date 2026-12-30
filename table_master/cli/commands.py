@@ -12,6 +12,7 @@ from ..adapters import csv_io, json_io, work
 from ..adapters.project import Project, find_project
 from ..application import exporting, operations, queries, saving
 from ..core import selection
+from ..core.forms import LABEL
 from ..core.problem import Problem, Problems
 
 COMMON = {
@@ -119,7 +120,7 @@ def put(args, warnings):
 
     def action(edit):
         rows = csv_io.read(data, edit.table(args.target)) if kind == "csv" else data
-        operations.put_rows(edit, args.target, rows, args.mode)
+        operations.put_rows(edit, args.target, rows, args.mode, allowDuplicates=args.allow_duplicates)
     return change(args, warnings, action)
 
 
@@ -149,6 +150,22 @@ def on_rows(act):
             act(edit, table, chosen(args, table))
         return change(args, warnings, action)
     return run
+
+
+def label(args, warnings):
+    """ラベルの行を加える。--rows があれば、そのラベルの文字を変える。"""
+    if args.rows and args.before:
+        raise Problem("INVALID_ARGUMENT", "--rows と --before は、どちらか一方だけを指定してください。")
+    if (args.rows or args.before) and args.expect_revision is None:
+        raise Problem("INVALID_ARGUMENT", "行番号で指定して書き込む場合は、--expect-revision も指定してください。")
+
+    def action(edit):
+        if args.rows:
+            numbers = selection.by_rows(edit.table(args.target), args.rows)
+            operations.set_label(edit, args.target, [n + 1 for n in numbers], args.text)
+        else:
+            operations.put_rows(edit, args.target, [{LABEL: args.text}], "insert", args.before)
+    return change(args, warnings, action)
 
 
 def duplicate(args, warnings):
@@ -291,7 +308,13 @@ COMMANDS = {
     "put": Command("レコードをまとめて書く", put, "T",
                    ("put Item --input Rows.json --json", "put Item --input Rows.csv --json", "put Item --input - --mode replace --confirm --json"),
                    (TABLE, INPUT, option("--mode", "同じキーのレコードの扱い", choices=("upsert", "insert", "replace"), default="upsert"),
-                    option("--format", "入力の形式。省略すると拡張子で決める", choices=("json", "csv")), *WRITING)),
+                    option("--format", "入力の形式。省略すると拡張子で決める", choices=("json", "csv")),
+                    switch("--allow-duplicates", "キーが重なるレコードも加え、キーを直すまで無効として扱う。--mode insert で使う"), *WRITING)),
+    "label": Command("区切りのラベルの行を加えるか、その文字を変える", label, "T 文字",
+                     ("label Item 武器 --json", "label Item 武器 --before 12 --expect-revision sha256:... --json",
+                      "label Item 防具 --rows 12 --expect-revision sha256:... --json"),
+                     (TABLE, ("text", dict(metavar="文字")), option("--rows", "文字を変えるラベルの行番号。省略すると、新しく加える", metavar="3,5-8"),
+                      option("--before", "加える位置の行番号。省略すると末尾", type=natural(1), metavar="N"), *WRITING)),
     "set": Command("指定したレコードの値を変える", set_values, "T [レコードの指定] 名前=値 ...",
                    ("set Item --key 100101 price_buy=20 name=上薬草 --json", 'set Item --where "category = 1" price_sell= --json',
                     "set Item --key 100102 material_ids[0]=100101 --json"),

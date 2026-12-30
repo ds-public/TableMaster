@@ -80,7 +80,7 @@ WRONG = [
     (op("MoveRows", rows=[1], before=9), "INVALID_VALUE"), (op("MoveRows", before=1), "INVALID_VALUE"), (op("MoveRows", keys=[[1]], before=1), "UNKNOWN_KEY"),
     (op("SortRows", by=[dict(column="x")]), "UNKNOWN_COLUMN"), (op("SortRows", by=[dict(column="material_ids")]), "INVALID_VALUE"), (op("SortRows", by=[]), "INVALID_VALUE"),
     (op("DeleteRows", keys=[[1]]), "UNKNOWN_KEY"), (op("DeleteRows"), "INVALID_VALUE"), (op("DisableRows", rows=[4]), "INVALID_VALUE"),
-    (op("EnableRows", keys=[["a"]]), "INVALID_VALUE"),
+    (op("EnableRows", keys=[["a"]]), "INVALID_VALUE"), (op("SetLabel", rows=[1], label="x"), "INVALID_VALUE"),
     (op("ChangeKey", **{"from": [1]}, to=[2]), "UNKNOWN_KEY"), (op("ChangeKey", **{"from": [100101]}, to=[100102]), "DUPLICATE_KEY"),
     (op("ChangeKey", **{"from": [100101]}, to=["a"]), "INVALID_VALUE"), (op("ChangeKey", **{"from": [100101]}, to=[1, 2]), "INVALID_VALUE")]
 

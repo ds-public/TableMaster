@@ -16,6 +16,7 @@ from ..adapters.files import content, digest, safe
 from ..adapters.locking import access
 from ..adapters.project import TABLES, Project
 from ..core import groups, records, validation
+from ..core.forms import DUPLICATE
 from ..core.problem import Problem, Problems
 from . import operations, queries
 from .editing import Edit
@@ -112,7 +113,7 @@ class Session:
                 with reading(self.root):
                     self.project.load(key[0])
             one, two = other.column[key[1]], other.column[key[2]]
-            self.labels[key] = {records.effective(one, row): records.effective(two, row) for row in reversed(other.rows)}
+            self.labels[key] = {records.effective(one, row): records.effective(two, row) for row in reversed(other.rows) if DUPLICATE not in row}
         return self.labels[key]
 
     def candidates(self, column):

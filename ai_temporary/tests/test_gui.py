@@ -16,7 +16,8 @@ from shiboken6 import delete
 from conftest import Sandbox, table
 from table_master.adapters import settings, view
 from table_master.gui import clipboard, start
-from table_master.gui.grid import NUMBER, SIDE, SYSTEM, Grid
+from table_master.gui.grid import NUMBER, SIDE, Grid
+from table_master.gui.sheet import SYSTEM
 from table_master.gui.panels import Arrange, Sequence
 from table_master.gui.single import Single
 from table_master.gui.window import Window
@@ -491,7 +492,7 @@ def test_find_and_replace(drive, small):
 def test_single_row_table(drive, sandbox):
     d = drive(sandbox)
     s = d.open("InitialMoney")
-    assert isinstance(s, Single) and s.columns() == 1 and not d.window.tab.bar.isVisible()
+    assert isinstance(s, Single) and s.columns() == 1 and not d.window.tab.bar.folding.isVisibleTo(d.window) and d.window.tab.bar.scale.isVisibleTo(d.window)
     name = s.doc.cells[0][0].name
     d.type("55")
     d.key(K.Key_Return)
@@ -515,7 +516,7 @@ def test_empty_tables(drive, empty):
     QApplication.clipboard().clear()
     for key in (K.Key_Return, K.Key_Tab, K.Key_Delete, K.Key_F2, K.Key_Escape, K.Key_Down, K.Key_Space):
         d.key(key)
-    for action in ("copy", "paste", "clear", "delete_rows", "disable", "fill_down"):
+    for action in ("copy", "paste", "clear", "delete_rows", "enabled", "fill_down"):
         d.do(action)
     d.window.grab()
     assert d.values() == []

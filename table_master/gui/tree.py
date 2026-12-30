@@ -1,7 +1,7 @@
 """主画面の左の、テーブルの一覧。グループを木の形で示し、ドラッグでの移動と、その場での名前の変更ができる。"""
 
-from PySide6.QtCore import QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtCore import QLineF, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QLineEdit, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem
 
 from ..core import groups
@@ -11,11 +11,43 @@ from . import theme
 # PARTS は、件数の前と後ろに示す文字
 NAME, GROUP, TITLE, PARTS = (Qt.ItemDataRole.UserRole + n for n in range(4))
 SHOWN = 10
+# テーブルの種類ごとの、印の文字と説明。色は、theme の同じ名前のものを使う。文字がなければ、行を表す線を描く
+KINDS = dict(several=("", "複数の行を持つテーブル"), single=("1", "1 行だけのテーブル"), enum=("E", "列挙子（定数として出力）"))
 
 
 def describe_group(catalog, group):
     info = groups.info(catalog, group)
     return "\n".join(filter(None, (f"ID: {group}", info.get("memo"))))
+
+
+def kind_of(table):
+    return "single" if table.single else "enum" if table.constants else "several"
+
+
+def kind_icon(kind):
+    """テーブルの種類の印。枠の中に 1 文字か、行を表す線を示す。"""
+    letter, colour = KINDS[kind][0], theme.color(kind)
+    image = QPixmap(32, 32)
+    image.setDevicePixelRatio(2)
+    image.fill(Qt.GlobalColor.transparent)
+    p, font = QPainter(image), QFont()
+    font.setPixelSize(11)
+    font.setBold(True)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(colour, 1.4))
+    # 選んでいる項目の下地の上でも、色を見分けられるようにする
+    p.setBrush(theme.color("field"))
+    p.drawRoundedRect(QRect(1, 2, 13, 12), 3, 3)
+    p.setFont(font)
+    if letter:
+        p.drawText(QRect(1, 2, 14, 12), Qt.AlignmentFlag.AlignCenter, letter)
+    else:
+        p.drawLines([QLineF(4, y, 11, y) for y in (5.2, 8, 10.8)])
+    p.end()
+    icon = QIcon(image)
+    # 選んでいる項目で、Qt に色を変えさせない
+    icon.addPixmap(image, QIcon.Mode.Selected)
+    return icon
 
 
 class Rename(QStyledItemDelegate):
@@ -63,6 +95,7 @@ class Tree(QTreeWidget):
         """count は、テーブルの有効なレコードの数を得る関数。たたんだグループと、選んでいる項目は保つ。"""
         self.waiting.stop()
         self.pressed = None
+        self.icons = {kind: kind_icon(kind) for kind in KINDS}
         folded = {item.data(0, GROUP) for item in self.each() if item.data(0, GROUP) is not None and not item.isExpanded()}
         chosen = self.currentItem() and self.identity(self.currentItem())
         self.clear()
@@ -98,6 +131,17 @@ class Tree(QTreeWidget):
             self.setCurrentItem(item)
             self.scrollToItem(item)
 
+    def settle(self, name):
+        """ほかの項目を選んでいれば、テーブルを選び直す。グループは開かず、見えなければ何も選ばない。"""
+        item = self.currentItem()
+        if item and item.data(0, NAME) != name:
+            item = self.find(name)
+            if item and item.parent() and not item.parent().isExpanded():
+                item = None
+            self.setCurrentItem(item)
+            if item is None:
+                self.clearSelection()
+
     def add(self, parent, catalog, name):
         table, marks = catalog.tables.get(name), []
         if not catalog.usable(name):
@@ -112,7 +156,10 @@ class Tree(QTreeWidget):
         item.setData(0, PARTS, (table.title if table else name, "".join(f"　[{mark}]" for mark in marks)))
         item.setData(0, NAME, name)
         item.setData(0, TITLE, table and table.data.get("name"))
-        lines = [f"ID: {name}", table.data.get("memo", "") if table else "", f"非推奨: {table.obsolete}" if table and table.obsolete else ""]
+        kind = kind_of(table) if table else None
+        if kind:
+            item.setIcon(0, self.icons[kind])
+        lines = [f"ID: {name}", table.data.get("memo", "") if table else "", KINDS[kind][1] if kind else "", f"非推奨: {table.obsolete}" if table and table.obsolete else ""]
         if not catalog.usable(name):
             problems = [*catalog.broken.get(name, ()), *(table.problems if table else ()), *(table.source.problems if table and table.source else ())]
             lines += [p.message for p in problems[:SHOWN]]

@@ -5,7 +5,7 @@ import copy
 from ..adapters import json_io
 from ..adapters.project import TABLES
 from ..core import groups, records, selection, types
-from ..core.forms import DISABLED
+from ..core.forms import DISABLED, DUPLICATE, LABEL
 from ..core.problem import Problem, Problems
 from ..core.tables import NAME, RESERVED, SHARED
 
@@ -390,14 +390,19 @@ def set_secondary_key(edit, table, name, key, to=None):
 # ---- レコード
 
 
-def put_rows(edit, table, rows, mode="upsert", before=None):
+def put_rows(edit, table, rows, mode="upsert", before=None, allowDuplicates=False):
+    """allowDuplicates では、キーが重なるレコードも加え、直すまで無効として扱う。"""
     table = edit.table(table)
+    if allowDuplicates and mode != "insert":
+        raise wrong("allowDuplicates は、insert だけで使えます。")
     if mode == "replace" and before is not None:
         raise wrong("replace では、before を指定できません。")
     problems = []
     items = records.read(table, rows, problems.append)
     if problems:
         raise Problems(problems)
+    if table.single and any(LABEL in item for item in items):
+        raise wrong(f"{table.name} は 1 行だけのテーブルのため、ラベルを加えられません。", table=table.name)
     # 書かれていない項目と、空欄にする項目を区別する
     updates = [{name: item.get(name) for name in table.column if name in raw}
                | ({DISABLED: item.get(DISABLED)} if DISABLED in raw else {}) for raw, item in zip(rows, items)]
@@ -407,9 +412,11 @@ def put_rows(edit, table, rows, mode="upsert", before=None):
         raise wrong(f"{table.name} にはユニークなプライマリーキーがないため、upsert は使えません。insert か replace を使ってください。", table=table.name)
     found = {}
     if key:
-        existing = {records.key_values(table, key, row): row for row in reversed(table.rows)} if mode != "replace" else {}
+        existing = {records.key_values(table, key, row): row for row in reversed(table.rows) if DUPLICATE not in row} if mode != "replace" else {}
         seen = {}
-        for number, item in enumerate(items):
+        for number, item in enumerate(items if not allowDuplicates else ()):
+            if LABEL in item:
+                continue
             values = records.key_values(table, key, item)
             if values is None:
                 if mode == "upsert" and not (table.constants and key.columns == (table.constants["value"],)):
@@ -431,8 +438,8 @@ def put_rows(edit, table, rows, mode="upsert", before=None):
         old = table.rows
         if old == items:
             return
-        if old:
-            edit.confirm(f"{table.name} の既存の {len(old)} 件を、{len(items)} 件に置き換えます。", table=table.name, value=len(old))
+        if count := len(records.data(old)):
+            edit.confirm(f"{table.name} の既存の {count} 件を、{len(records.data(items))} 件に置き換えます。", table=table.name, value=count)
         edit.arrange_rows(table, [])
         edit.mark(table, *old)
         place = 0
@@ -441,6 +448,8 @@ def put_rows(edit, table, rows, mode="upsert", before=None):
     if new:
         edit.mark(table, *new)
         edit.number(table, new)
+        if mode != "replace":
+            edit.fresh.update((id(row), row) for row in new)
     edit.update(table, [(row, updates[number]) for number, row in found.items()])
 
 
@@ -497,6 +506,8 @@ def assign(edit, table, numbers, values):
     updates, problems = [], []
     for number in numbers:
         row, new = table.rows[number], dict(whole)
+        if LABEL in row:
+            raise wrong(f"{number + 1} 行目はラベルです。値は書けません。文字は SetLabel で変えてください。", table=table.name, row=number + 1)
         for name, parts in elements.items():
             column = table.column[name]
             new[name] = [parts.get(i, v) for i, v in records.cells(column, row)]
@@ -519,18 +530,28 @@ def move_rows(edit, table, before, keys=None, rows=None):
 
 
 def sort_rows(edit, table, by):
-    """既定値を補った値で並べ替える。同じ値の順番は変えず、空欄は、昇順でも降順でも末尾に置く。"""
+    """既定値を補った値で並べ替える。同じ値の順番は変えず、空欄は、昇順でも降順でも末尾に置く。
+
+    ラベルがあれば、ラベルを動かさず、ラベルで区切った範囲ごとに並べ替える。
+    """
     table = edit.table(table)
-    rows = list(table.rows)
-    for item in reversed(by):
+    keys = []
+    for item in by:
         column = table.column[(table.source or table).data["columns"][column_place(table.source or table, item["column"])]["name"]]
         if column.length:
             raise wrong("配列のカラムでは並べ替えられません。", table=table.name, column=column.name)
-        filled = [row for row in rows if records.effective(column, row) is not None]
-        blank = [row for row in rows if records.effective(column, row) is None]
-        filled.sort(key=lambda row: records.effective(column, row), reverse=item.get("descending", False))
-        rows = filled + blank
-    edit.arrange_rows(table, rows)
+        keys.append((column, item.get("descending", False)))
+    result = []
+    for first, last in records.sections(table.rows):
+        rows = table.rows[first:last]
+        head, rows = [row for row in rows if LABEL in row], records.data(rows)
+        for column, descending in reversed(keys):
+            filled = [row for row in rows if records.effective(column, row) is not None]
+            blank = [row for row in rows if records.effective(column, row) is None]
+            filled.sort(key=lambda row: records.effective(column, row), reverse=descending)
+            rows = filled + blank
+        result += head + rows
+    edit.arrange_rows(table, result)
 
 
 def delete_rows(edit, table, keys=None, rows=None):
@@ -539,7 +560,8 @@ def delete_rows(edit, table, keys=None, rows=None):
 
 
 def switch_rows(edit, table, numbers, enabled):
-    edit.update(table, [(table.rows[n], {DISABLED: None if enabled else True}) for n in numbers])
+    """ラベルの行は対象にしない。"""
+    edit.update(table, [(row, {DISABLED: None if enabled else True}) for row in records.data(table.rows[n] for n in numbers)])
 
 
 def disable_rows(edit, table, keys=None, rows=None):
@@ -550,6 +572,18 @@ def disable_rows(edit, table, keys=None, rows=None):
 def enable_rows(edit, table, keys=None, rows=None):
     table = edit.table(table)
     switch_rows(edit, table, select(edit, table, keys, rows), True)
+
+
+def set_label(edit, table, rows, label):
+    table = edit.table(table)
+    numbers = select(edit, table, None, rows)
+    if other := [n for n in numbers if LABEL not in table.rows[n]]:
+        raise wrong(f"{other[0] + 1} 行目はラベルではありません。ラベルは PutRows で加えてください。", table=table.name, row=other[0] + 1)
+    problems = []
+    items = records.read(table, [{LABEL: label}], problems.append)
+    if problems:
+        raise Problems(problems)
+    edit.update(table, [(table.rows[n], items[0]) for n in numbers])
 
 
 def change_key(edit, table, to, **options):
@@ -568,4 +602,4 @@ OPERATIONS = dict(
     CreateGroup=create_group, SetGroup=set_group, RenameGroup=rename_group, MoveGroup=move_group, DeleteGroup=delete_group,
     SetTable=set_table, AddColumn=add_column, SetColumn=set_column, RenameColumn=rename_column, MoveColumn=move_column,
     DeleteColumn=delete_column, SetPrimaryKey=set_primary_key, SetSecondaryKey=set_secondary_key, PutRows=put_rows, SetCells=set_cells,
-    MoveRows=move_rows, SortRows=sort_rows, DeleteRows=delete_rows, DisableRows=disable_rows, EnableRows=enable_rows, ChangeKey=change_key)
+    MoveRows=move_rows, SortRows=sort_rows, DeleteRows=delete_rows, DisableRows=disable_rows, EnableRows=enable_rows, SetLabel=set_label, ChangeKey=change_key)

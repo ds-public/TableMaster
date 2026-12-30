@@ -1,6 +1,7 @@
 """保存済みデータの取得と検査。結果は JSON にできる辞書で返す。"""
 
 from ..core import groups, records, selection, validation
+from ..core.forms import DUPLICATE, LABEL
 from ..core.problem import Problem, Problems
 
 
@@ -25,7 +26,7 @@ def list_tables(project, warnings):
 
 
 def counts(table):
-    return dict(rowCount=len(table.rows), enabledCount=sum(map(records.enabled, table.rows)))
+    return dict(rowCount=len(records.data(table.rows)), enabledCount=sum(map(records.enabled, table.rows)))
 
 
 def info(project, name):
@@ -58,7 +59,10 @@ def get(project, name, keys=None, rows=None, where=(), columns=None, limit=100, 
     result = []
     for number in numbers[offset:offset + limit]:
         row = table.rows[number]
-        item = dict(row=number + 1, enabled=records.enabled(row), values={c.name: row[c.name] for c in chosen if c.name in row})
+        if LABEL in row:
+            result.append(dict(row=number + 1, label=row[LABEL]))
+            continue
+        item = dict(row=number + 1, enabled=records.enabled(row), **(dict(duplicate=True) if DUPLICATE in row else {}), values={c.name: row[c.name] for c in chosen if c.name in row})
         if resolve:
             values = {c.name: records.effective(c, row) for c in chosen}
             item["resolved"] = values
@@ -73,7 +77,7 @@ def _numbers(table, keys, rows, tests):
         numbers = selection.by_keys(table, keys)
     else:
         numbers = selection.by_rows(table, rows) if rows else range(len(table.rows))
-    return [n for n in numbers if all(test(table.rows[n]) for test in tests)]
+    return [n for n in numbers if not tests or LABEL not in table.rows[n] and all(test(table.rows[n]) for test in tests)]
 
 
 def select(table, keys, rows, where):
@@ -86,7 +90,7 @@ def _labels(catalog, column):
     """参照先のキーの値から、表示用の値を得る辞書。"""
     other = catalog.tables[column.reference["table"]]
     key, display = other.column[column.reference["column"]], other.column[column.reference["display"]]
-    return {records.effective(key, row): records.effective(display, row) for row in reversed(other.rows)}
+    return {records.effective(key, row): records.effective(display, row) for row in reversed(other.rows) if DUPLICATE not in row}
 
 
 def refs(project, name, key=None):

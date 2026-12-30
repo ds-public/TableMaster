@@ -29,6 +29,12 @@ Python を更新した場合と、フォルダを移した場合は、`setup.bat
 
 > 「（このフォルダの場所）\tm.bat」を使って、プロジェクトフォルダ「（プロジェクトフォルダの場所）」に、序盤の武器を 10 件加えてください。最初に「（このフォルダの場所）\documents\08-AiGuide.md」を読んでください。変更する作業は `work begin` と `work end` で囲んでください。
 
+## ライセンス
+
+このソフトウェアは [MIT ライセンス](LICENSE.txt)（[日本語の参考訳](LICENSE.ja.txt)）で公開しています。
+
+Copyright (c) 2026 DS-Works
+
 ## 開発する人へ
 
 要件と開発の規則は [AGENTS.md](AGENTS.md)、仕様書の一覧は [documents/README.md](documents/README.md) にあります。

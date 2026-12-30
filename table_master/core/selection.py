@@ -5,7 +5,7 @@ import operator
 import re
 
 from . import records, types
-from .forms import DISABLED
+from .forms import DISABLED, DUPLICATE, LABEL
 from .problem import Problem
 
 OPERATORS = {"=": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge,
@@ -67,9 +67,11 @@ def read_key(table, text):
 
 
 def key_places(table):
-    """キーの値の組から、0 始まりの行の番号を得る辞書。"""
+    """キーの値の組から、0 始まりの行の番号を得る辞書。キーが重なって無効になっているレコードは含めない。"""
     places = {}
     for number, row in enumerate(table.rows):
+        if DUPLICATE in row or LABEL in row:
+            continue
         places.setdefault(records.key_values(table, table.primary, row), number)
     return places
 
@@ -105,10 +107,10 @@ def condition(table, text):
         raise wrong(f"条件は「カラム 演算子 値」の形で書いてください。{text}", text)
     name, index, sign, value = match.groups()
     compare = OPERATORS[sign]
-    if name == DISABLED:
+    if name in (DISABLED, DUPLICATE):
         if sign not in ("=", "!=") or value not in ("true", "false") or index:
-            raise wrong(f"{DISABLED} は、= か != で true か false と比べてください。", text)
-        return lambda row: compare(not records.enabled(row), value == "true")
+            raise wrong(f"{name} は、= か != で true か false と比べてください。", text)
+        return lambda row: compare(name in row, value == "true")
     column = table.column.get(name)
     if column is None:
         raise Problem("UNKNOWN_COLUMN", f"{table.name} に {name} というカラムはありません。", table=table.name, value=name)

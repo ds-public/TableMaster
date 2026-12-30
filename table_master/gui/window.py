@@ -2,7 +2,7 @@
 
 import traceback
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QSplitter, QTabBar, QTabWidget, QVBoxLayout, QWidget)
@@ -11,6 +11,7 @@ from ..adapters import handover, settings, view
 from ..application import exporting
 from ..application.session import Session
 from ..core import groups, records, types
+from ..core.forms import DUPLICATE
 from ..core.problem import Problem, Problems
 from ..core.validation import TITLES
 from . import help, start, tables, theme
@@ -20,6 +21,7 @@ from .grid import Grid
 from .inspection import Inspection
 from .management import History, Recovery
 from .panels import Arrange, Bar, Finder, Sequence
+from .sheet import Sheet
 from .single import Single
 from .system import open_popup
 from .texts import Texts
@@ -56,8 +58,12 @@ class Window(QMainWindow):
         self.request = None  # 答えている AI の要求が、まだ待っているかを調べる関数
         self.setWindowTitle("TableMaster")
         self.resize(1400, 820)
+        # 見えない位置になる場合は、Qt が見える位置へ直す
+        self.restoreGeometry(QByteArray.fromBase64(settings.window().encode()))
         theme.restore()
         Tips.enabled = settings.tips()
+        Grid.striped = settings.stripes()
+        Sheet.set_scale(settings.row_scale())
         self.build()
         self.recolor()
         self.work_lock = WorkLock(self)
@@ -88,6 +94,7 @@ class Window(QMainWindow):
         self.tree.itemClicked.connect(self.pick)
         self.tree.itemActivated.connect(self.pick)
         self.tree.customContextMenuRequested.connect(self.open_tree_menu)
+        self.tree.currentItemChanged.connect(lambda *_: self.update_targets())
         side = QWidget()
         layout = QVBoxLayout(side)
         layout.setContentsMargins(6, 6, 0, 6)
@@ -146,8 +153,8 @@ class Window(QMainWindow):
             return action
 
         bar = self.menuBar()
-        file, edit, row, column, table, look = (bar.addMenu(text) for text in (
-            "ファイル(&F)", "編集(&E)", "行(&R)", "カラム(&C)", "テーブル(&T)", "表示(&V)"))
+        file, edit, look, row, column, table, group_menu, guide = (bar.addMenu(text) for text in (
+            "ファイル", "編集", "表示", "行", "カラム", "テーブル", "グループ", "ヘルプ"))
         add(file, "open", "プロジェクトを開く…", self.choose_project, ["Ctrl+O"], "別のプロジェクトを選ぶか、新しく作ります")
         add(file, "save", "保存", self.save, ["Ctrl+S"], "変更のあるすべてのテーブルを、まとめて保存します")
         add(file, "reload", "保存済みの内容を読み直す", self.reload, ["F5"], "ファイルを読み直します。未保存の変更があれば、捨ててよいかを確かめます")
@@ -180,13 +187,15 @@ class Window(QMainWindow):
         add(edit, "replace", "置換", lambda: self.finder.open(True), ["Ctrl+H"], "開いているテーブルの文字を、別の文字に置き換えます")
         add(row, "insert_rows", "行を挿入", lambda: self.act("insert_rows"), ["Ctrl++", "Ctrl+Shift++", "Ctrl+Shift+;"],
             "選んだ行の前に、同じ数の空の行を加えます", True)
+        add(row, "insert_copied", "コピーした行を挿入", lambda: self.act("insert_copied"), (), "コピーした値を持つ行を、選んだ行の前に加えます", True)
+        add(row, "duplicate_rows", "行を複製", lambda: self.act("duplicate_rows"), (), "選んだ行の写しを、その次に加えます。重複したキーは、後で直します", True)
+        add(row, "insert_label", "ラベルを挿入", lambda: self.act("insert_label"), (), "選んだ行の前に、区切りの行を加えます。出力には含めません", True)
         add(row, "delete_rows", "行を削除", lambda: self.act("delete_rows"), ["Ctrl+-"], "選んだ行を削除します", True)
         row.addSeparator()
-        add(row, "enable", "有効にする", lambda: self.sheet.switch(self.sheet.chosen_rows(), True), (), "選んだ行を、出力に含めます")
-        add(row, "disable", "無効にする", lambda: self.sheet.switch(self.sheet.chosen_rows(), False), (), "選んだ行を残したまま、出力から除きます")
+        add(row, "enabled", "有効な行", self.switch_rows, (), "チェックを外すと、選んだ行を残したまま、出力から除きます", checkable=True)
         edit.addSeparator()
         add(edit, "target", "参照先を開く", self.open_target, ["F12"], "選んでいるセルの値が指すレコードを、タブで開きます")
-        add(edit, "uses", "参照元を一覧する", self.list_uses, ["Shift+F12"], "選んでいる行のレコードを使っている、ほかのレコードを示します")
+        add(edit, "uses", "参照元を表示する", self.list_uses, ["Shift+F12"], "選んでいる行のレコードを使っている、ほかのレコードを示します")
         add(column, "add_column", "カラムを追加…", self.add_column, (), "選んでいるカラムの次に加えます")
         add(column, "copy_column", "カラムを複製…", self.copy_column, (), "設定と値を写したカラムを加えます")
         add(column, "column_left", "左へ移す", lambda: self.move_column(-1), ["Alt+Left"], "カラムの順番を、1 つ前にします", True)
@@ -195,17 +204,30 @@ class Window(QMainWindow):
         column.addSeparator()
         for item, label in enumerate(LABELS):
             add(column, f"system{item}", f"{label}を設定…", lambda item=item: self.set_system(item), (), "システム行のセルの設定を開きます")
+        chosen = lambda run: lambda: run(self.chosen_table())
+        add(table, "set_table", "テーブルの設定…", chosen(self.set_table), (), "名前、表示名、出力先、行数、定数としての出力などを変えます")
         add(table, "new_table", "テーブルを追加…", self.new_table, ["Ctrl+N"], "テーブルを加えます")
-        add(table, "set_table", "テーブルの設定…", self.set_table, (), "名前、表示名、出力先、行数、定数としての出力などを変えます")
-        add(table, "copy_table", "テーブルを複製…", self.copy_table, (), "別の名前で写します")
-        add(table, "table_uses", "参照元を一覧する", self.list_table_uses, (), "このテーブルを参照しているカラムを示します")
+        add(table, "copy_table", "テーブルを複製…", chosen(self.copy_table), (), "別の名前で写します")
+        add(table, "delete_table", "テーブルを削除", chosen(self.delete_table), (), "テーブルを削除します。保存するまで、ファイルは残ります")
         table.addSeparator()
-        add(table, "delete_table", "テーブルを削除", self.delete_table, (), "テーブルを削除します。保存するまで、ファイルは残ります")
-        add(look, "fold", "システム行をたたむ", lambda on: self.sheet.fold(), (), "表示名の行だけを残します", checkable=True)
+        add(table, "table_uses", "参照元を表示する", chosen(self.list_table_uses), (), "このテーブルを参照しているカラムを示します")
+        add(group_menu, "new_group", "グループを追加…", self.new_group, (), "テーブルを分けて置く、グループを加えます")
+        add(group_menu, "set_group", "グループの設定…", lambda: self.set_group(self.chosen_group()), (), "左の一覧で選んでいるグループの、ID、表示名、説明を変えます")
+        group_menu.addSeparator()
+        add(group_menu, "delete_group", "グループを削除", lambda: self.delete_group(self.chosen_group()), (),
+            "左の一覧で選んでいるグループと、属するテーブルを消します。テーブルがあれば、先に確認します")
+        add(look, "fold", "システム行をたたむ", lambda on: self.fold(), (), "表示名の行だけを残します", checkable=True)
         add(look, "hide", "無効な行を隠す", self.hide_disabled, (), "無効にした行を、表に示しません。データは変わりません", checkable=True)
+        add(look, "stripe", "1 行ごとに色を変える", self.change_stripes, (), "有効な行の下地を、2 色で交互に示します。すべてのテーブルに共通です", checkable=True)
+        add(look, "freeze", "ウィンドウの固定", self.freeze, (), "選んでいるセルの、上の行と左の列を固定します。もう一度選ぶと、固定を解きます", checkable=True)
+        look.addSeparator()
+        add(look, "fold_label", "ラベルの範囲をたたむ", lambda on: self.sheet.fold_label(), (), "選んでいる行が属するラベルから、次のラベルまでの行をたたみます", checkable=True)
+        add(look, "fold_labels", "すべてのラベルをたたむ", lambda: self.sheet.fold_labels(True), (), "すべてのラベルについて、次のラベルまでの行をたたみます")
+        add(look, "open_labels", "すべてのラベルを開く", lambda: self.sheet.fold_labels(False), (), "たたんだ行を、すべて示します")
         look.addSeparator()
         self.add_looks(look)
-        guide = bar.addMenu("ヘルプ(&H)")
+        add(guide, "about", "このソフトウェアについて", lambda: self.run_dialog(help.About(self)), (), "名称、版、制作者、ライセンスを示します")
+        guide.addSeparator()
         for key, text, page in (("manual", "マニュアル", "Manual/index.html"), ("trouble", "困ったとき", "Manual/trouble.html"),
                                 ("release_note", "リリースノート", "ReleaseNote/index.html")):
             add(guide, key, text, lambda page=page: help.open_page(page), (), "ブラウザで開きます")
@@ -249,6 +271,35 @@ class Window(QMainWindow):
         Tips.set_enabled(on)
         self.tips_box.setChecked(on)
         self.actions_["tips"].setChecked(on)
+
+    def change_stripes(self, on):
+        settings.save(stripes=on)
+        self.show_stripes()
+
+    def show_stripes(self):
+        Grid.striped = settings.stripes()
+        self.actions_["stripe"].setChecked(Grid.striped)
+        for tab in self.pages():
+            if tab.sheet:
+                tab.bar.striping.setChecked(Grid.striped)
+                tab.sheet.viewport().update()
+
+    def change_scale(self, percent):
+        """行の縦幅を変える。すべてのタブに反映する。"""
+        if percent != Sheet.scale:
+            settings.save(rowScale=percent)
+            Sheet.set_scale(percent)
+            for tab in self.pages():
+                if tab.sheet:
+                    tab.sheet.rescale()
+                    self.show_scale(tab)
+
+    def step_scale(self, steps):
+        scales = settings.SCALES
+        self.change_scale(scales[min(max(scales.index(Sheet.scale) + steps, 0), len(scales) - 1)])
+
+    def show_scale(self, tab):
+        tab.bar.scale.setCurrentIndex(tab.bar.scale.findData(Sheet.scale))
 
     # ---- 確認と通知
 
@@ -378,6 +429,8 @@ class Window(QMainWindow):
         if self.work_lock.suspended or self.flush() and self.leave():
             for timer in (self.door, self.watch, self.saver):
                 timer.stop()
+            if self.isVisible():
+                settings.save(window=bytes(self.saveGeometry().toBase64()).decode())
             self.close_project()
             event.accept()
         else:
@@ -423,7 +476,8 @@ class Window(QMainWindow):
             # 並べ替えと絞り込みは記憶しないため、保存する順番での位置に直す
             row = top = doc.order[row] if row < len(doc.order) else 0
         return dict(row=row, column=column, top=top, left=sheet.horizontalScrollBar().value(), folded=sheet.folded,
-                    hideDisabled=doc.hide_disabled, widths=dict(sheet.sizes))
+                    hideDisabled=doc.hide_disabled, widths=dict(sheet.sizes), **(dict(frozen=list(sheet.frozen)) if getattr(sheet, "frozen", None) else {}),
+                    **(dict(closed=list(map(list, doc.closed_names))) if doc.closed_names else {}))
 
     def restore(self, tab):
         data = self.view["tables"].get(tab.name)
@@ -434,6 +488,9 @@ class Window(QMainWindow):
         sheet.sizes |= {name: width for name, width in data.get("widths", {}).items()}
         tab.doc.hide_disabled = data.get("hideDisabled", False)
         tab.doc.refresh(True)
+        tab.doc.close_named(data.get("closed", ()))
+        if isinstance(sheet, Grid):
+            sheet.frozen = data.get("frozen")
         sheet.apply()
         sheet.select(data.get("row", 0), data.get("column", 0), show=False)
         sheet.wanted = data.get("top", 0), data.get("left", 0)
@@ -519,20 +576,25 @@ class Window(QMainWindow):
     def build_tab(self, tab):
         tab.doc = doc = Document(self.session, tab.name)
         sheet = (Single if doc.table.single else Grid)(doc, lambda items, label: self.perform(items, label, tab))
-        tab.bar = Bar()
+        tab.bar = Bar(doc.table.single)
         # 置く前に見せると、別の窓として開いてしまう
         tab.box.addWidget(tab.bar)
-        tab.bar.setVisible(not doc.table.single)
+        self.show_scale(tab)
         tab.box.addWidget(sheet, 1)
         tab.sheet = sheet
         self.restore(tab)
         sheet.moved.connect(self.update_status)
+        sheet.entered.connect(lambda: self.tree.settle(tab.name))
         sheet.system_asked.connect(lambda item, cell, rect: self.guard(lambda: self.open_system(item, cell, rect)))
         sheet.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         sheet.customContextMenuRequested.connect(lambda point: self.open_menu(sheet.mapToGlobal(point)))
         if isinstance(sheet, Grid):
             sheet.menu_asked.connect(lambda cell, point: self.arrange(cell, point))
         tab.bar.hide_changed.connect(self.hide_disabled)
+        tab.bar.fold_changed.connect(lambda: self.guard(self.fold))
+        tab.bar.stripe_changed.connect(self.change_stripes)
+        tab.bar.scale_changed.connect(self.change_scale)
+        sheet.scale_asked.connect(self.step_scale)
         tab.bar.fixed.connect(lambda: self.guard(self.fix_order))
         tab.bar.cleared.connect(lambda: self.guard(self.clear_view))
         attach(tab.bar)
@@ -566,7 +628,11 @@ class Window(QMainWindow):
             menu.addActions([self.actions_[key] for key in ("cut", "copy", "paste", "clear", "fill_down", "sequence")])
             if isinstance(self.sheet, Grid):
                 menu.addSeparator()
-                menu.addActions([self.actions_[key] for key in ("insert_rows", "delete_rows", "enable", "disable")])
+                menu.addActions([self.actions_[key] for key in ("insert_rows", "insert_copied", "duplicate_rows", "delete_rows", "enabled")])
+                menu.addSeparator()
+                menu.addActions([self.actions_[key] for key in ("insert_label", "fold_label")])
+                menu.addSeparator()
+                menu.addAction(self.actions_["freeze"])
             attach(menu)
             menu.exec(point)
             menu.deleteLater()
@@ -991,10 +1057,12 @@ class Window(QMainWindow):
             if cell is not None:
                 sheet.select(cell, 0)
         elif row is not None and row <= len(doc.table.rows):
-            if row - 1 not in doc.order:
+            if not doc.show_row(row - 1):
                 # 絞り込みで見えない行は、絞り込みを外して示す
                 doc.sort, doc.filters, doc.hide_disabled = None, {}, False
                 self.rearrange()
+                doc.show_row(row - 1)
+            sheet.apply()
             sheet.select(list(doc.order).index(row - 1), sheet.current[1] if cell is None else cell)
         elif cell is not None:
             sheet.pick(0 if row is None else 5, cell)
@@ -1008,6 +1076,8 @@ class Window(QMainWindow):
         if not sheet or not sheet.doc.cells or sheet.picked:
             return None
         place = sheet.at(*sheet.current)[0]
+        if sheet.heading(sheet.current[0]) is not None:
+            return None
         return sheet.doc.table.rows[sheet.doc.order[place]] if place < len(sheet.doc.order) else None
 
     def open_target(self):
@@ -1023,7 +1093,7 @@ class Window(QMainWindow):
         if value is not None:
             table = self.session.load(reference["table"])
             key = table.column[reference["column"]]
-            row = next((n for n, r in enumerate(table.rows, 1) if records.effective(key, r) == value), None)
+            row = next((n for n, r in enumerate(table.rows, 1) if DUPLICATE not in r and records.effective(key, r) == value), None)
             if row is None:
                 self.notify(f"{table.name} の {key.name} に {value} はありません")
         self.goto(reference["table"], row, reference["column"] if row else None)
@@ -1129,6 +1199,31 @@ class Window(QMainWindow):
         if self.session and self.flush() and self.apply([dict(op="MoveTable", table=name, folder=group, before=before)], "テーブルの移動"):
             self.tree.setCurrentItem(self.tree.find(name))
 
+    def chosen_group(self):
+        """一覧で選んでいるグループか、選んでいるテーブルが属するグループ。なければ空。"""
+        return self.tree.group_of(self.tree.currentItem())
+
+    def chosen_table(self):
+        """一覧で選んでいるテーブル。グループを選んでいれば None、何も選んでいなければ、開いているテーブル。"""
+        item = self.tree.currentItem()
+        return item.data(0, NAME) if item else self.tab and self.tab.name
+
+    def update_targets(self):
+        """「テーブル」と「グループ」のメニューを、一覧で選んでいる項目に合わせる。"""
+        if "set_group" not in getattr(self, "actions_", {}):
+            return
+        table = self.chosen_table() if self.session else None
+        usable = bool(table) and self.session.catalog.usable(table)
+        for key in ("set_table", "copy_table", "table_uses"):
+            self.actions_[key].setEnabled(usable)
+        # 読めないテーブルも、消すことはできる
+        self.actions_["delete_table"].setEnabled(bool(table))
+        group = self.chosen_group() if self.session else ""
+        name = f"「{groups.title(self.session.catalog, group)}」" if group else ""
+        for key, text in (("set_group", "グループの設定…"), ("delete_group", "グループを削除")):
+            self.actions_[key].setText(text.replace("グループ", f"グループ{name}", 1))
+            self.actions_[key].setEnabled(bool(group))
+
     def move_group(self, group, before):
         """一覧でのドラッグ。"""
         if self.session and self.flush() and self.apply([dict(op="MoveGroup", group=group, before=before)], "グループの移動"):
@@ -1162,22 +1257,29 @@ class Window(QMainWindow):
             action.setToolTip(tip)
             action.setEnabled(on)
             action.triggered.connect(lambda: self.guard(run))
+        create = lambda: add("テーブルを追加…", "このグループに、テーブルを加えます" if place else "テーブルを加えます", lambda: self.new_table(place))
         if name:
             usable = self.session.catalog.usable(name)
             add("開く", "テーブルをタブで開きます", lambda: self.open_table(name), usable)
             add("名前を変更", "表示名を、一覧の中で書き換えます", lambda: self.tree.rename(item), bool(item.flags() & Qt.ItemFlag.ItemIsEditable))
             add("テーブルの設定…", "ID、表示名、説明、グループなどを変えます", lambda: self.set_table(name), usable)
+            create()
             add("テーブルを複製…", "同じ定義のテーブルを、別の名前で作ります", lambda: self.copy_table(name), usable)
-            add("参照元を一覧する", "このテーブルを参照しているカラムを一覧します", lambda: self.list_table_uses(name), usable)
             add("テーブルを削除", "確認してから、テーブルを消します", lambda: self.delete_table(name))
             menu.addSeparator()
-        add("テーブルを追加…", "このグループに、テーブルを加えます" if place else "テーブルを加えます", lambda: self.new_table(place))
-        menu.addSeparator()
-        add("グループを追加…", "テーブルを分けて置く、グループを加えます", self.new_group)
-        if group is not None:
+            add("参照元を表示する", "このテーブルを参照しているカラムを示します", lambda: self.list_table_uses(name), usable)
+            menu.addSeparator()
+        elif group is not None:
             add("名前を変更", "表示名を、一覧の中で書き換えます", lambda: self.tree.rename(item))
             add("グループの設定…", "ID、表示名、説明を変えます", lambda: self.set_group(group))
+        else:
+            create()
+            menu.addSeparator()
+        add("グループを追加…", "テーブルを分けて置く、グループを加えます", self.new_group)
+        if group is not None:
             add("グループを削除", "グループと、属するテーブルを消します。テーブルがあれば、先に確認します", lambda: self.delete_group(group))
+            menu.addSeparator()
+            create()
         attach(menu)
         return menu
 
@@ -1203,6 +1305,23 @@ class Window(QMainWindow):
         self.tab.sheet.apply()
         self.tab.sheet.select(0, self.tab.sheet.current[1])
         self.refresh()
+
+    def switch_rows(self, on):
+        """選んでいる行を、まとめて有効か無効にする。無効な行が混ざっていれば、すべてを有効にする。"""
+        if self.flush():
+            self.sheet.switch(self.sheet.chosen_rows(), on)
+        # 確認で取り消したときに、チェックを元に戻す
+        self.update_status()
+
+    def fold(self):
+        if self.flush():
+            self.sheet.fold()
+        self.update_status()
+
+    def freeze(self, on):
+        if self.flush():
+            self.sheet.freeze(on)
+        self.update_status()
 
     def hide_disabled(self, on):
         if self.flush():
@@ -1262,7 +1381,7 @@ class Window(QMainWindow):
         grid = sheet if isinstance(sheet, Grid) else None
         for key in ("cut", "copy", "paste", "clear", "fill_down", "sequence", "find", "replace"):
             self.actions_[key].setEnabled(bool(sheet))
-        for key in ("insert_rows", "delete_rows", "enable", "disable", "fold", "hide"):
+        for key in ("insert_rows", "insert_copied", "duplicate_rows", "insert_label", "delete_rows", "fold", "hide", "stripe", "freeze"):
             self.actions_[key].setEnabled(bool(grid))
         column = self.column()
         own = bool(column) and "definition" not in sheet.doc.table.data
@@ -1270,14 +1389,25 @@ class Window(QMainWindow):
             self.actions_[key].setEnabled(own)
         for item in range(len(LABELS)):
             self.actions_[f"system{item}"].setEnabled(bool(column) and (item != 1 or bool(grid)))
-        for key in ("new_table", "export", "texts", "history", "recovery", "reload"):
+        for key in ("new_table", "new_group", "export", "texts", "history", "recovery", "reload"):
             self.actions_[key].setEnabled(bool(session))
-        for key in ("set_table", "copy_table", "table_uses", "delete_table"):
-            self.actions_[key].setEnabled(bool(sheet))
+        switchable = grid.switchable(grid.chosen_rows()) if grid else []
+        self.actions_["enabled"].setEnabled(bool(switchable))
+        self.actions_["enabled"].setChecked(bool(switchable) and all(map(grid.doc.enabled, switchable)))
         self.actions_["target"].setEnabled(bool(column and column.reference))
         self.actions_["uses"].setEnabled(self.record() is not None and any(True for _ in session.catalog.referrers(self.tab.name)))
-        for key, on in (("fold", bool(grid and grid.folded)), ("hide", bool(grid and grid.doc.hide_disabled))):
+        labels = bool(grid and grid.doc.sections)
+        section = grid.doc.section(grid.current[0]) if labels else None
+        self.actions_["fold_label"].setEnabled(section is not None)
+        for key in ("fold_labels", "open_labels"):
+            self.actions_[key].setEnabled(labels)
+        for key, on in (("stripe", Grid.striped), ("fold_label", section is not None and id(grid.doc.table.rows[section]) in grid.doc.closed),
+                        ("fold", bool(grid and grid.folded)), ("hide", bool(grid and grid.doc.hide_disabled)), ("freeze", bool(grid and grid.frozen))):
             self.actions_[key].setChecked(on)
+        if grid and self.tab.bar:
+            self.tab.bar.folding.setChecked(grid.folded)
+            self.tab.bar.striping.setChecked(Grid.striped)
+        self.update_targets()
         self.actions_["save"].setEnabled(bool(session and session.dirty) or bool(sheet and sheet.editor.active) or bool(self.popup))
         for key in ("undo", "redo"):
             stack = getattr(session, f"{key}_stack") if session else []
@@ -1287,7 +1417,7 @@ class Window(QMainWindow):
         if sheet and sheet.rows() and sheet.columns():
             r0, r1, c0, c1 = sheet.region()
             row, column = sheet.current
-            text = f"{sheet.row_label(row)}　{sheet.doc.label(sheet.at(row, column)[1])}"
+            text = f"{sheet.row_label(row)}　{'ラベル' if sheet.heading(row) is not None else sheet.doc.label(sheet.at(row, column)[1])}"
             if (r0, c0) != (r1, c1):
                 text += f"（{r1 - r0 + 1} 行 × {c1 - c0 + 1} 列）"
         self.place.setText(text)

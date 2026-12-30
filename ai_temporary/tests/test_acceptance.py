@@ -77,7 +77,7 @@ def test_from_nothing_to_the_game(drive, tmp_path, monkeypatch):
     enter(d, 2, name="毒消し", next_id="1")
     d.sheet.select(0, 0)
     d.answers = [0]  # 参照元が 1 件あることの確認に、続けると答える
-    d.do("disable")
+    d.do("enabled")
     assert "参照切れ" in d.asked[-1][1]
     assert codes(d) == ["BROKEN_REFERENCE"]
     d.do("save")

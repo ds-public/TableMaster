@@ -254,6 +254,15 @@
 					"#disabled": {
 						"type": "boolean",
 						"default": false
+					},
+					"#duplicate": {
+						"type": "boolean",
+						"default": false,
+						"description": "ユニークなキーがほかのレコードと重なり、直すまで無効として扱う印。ツールが付け外しする"
+					},
+					"#label": {
+						"type": "string",
+						"description": "区切りとして示すラベルの行。ほかの項目と一緒には書かない"
 					}
 				},
 				"description": "カラムの名前と値。値はカラムの型に従う"

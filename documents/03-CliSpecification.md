@@ -37,7 +37,7 @@ tm.bat <コマンド> [対象] [オプション]
 - 条件は `カラム 演算子 値` を 1 つの引数で書く（例: `--where "price_buy >= 100"`）。演算子は `=`、`!=`、`<`、`<=`、`>`、`>=`、`contains` とする。空欄は `= null` で探す。`contains` は `string` だけで使える。
 - 値は、カラムの型に合わせて読む。文字列は、そのまま書くか、`"` で囲んで JSON の文字列として書く。長さ 0 の文字列は `""` とする。
 - 配列のカラムは、要素のどれか 1 つが条件を満たせば一致とする。`material_ids[0]` のように、要素も指定できる。
-- 既定値のある空欄も、空欄として比べる。無効なレコードは `"#disabled = true"` で探せる。
+- 既定値のある空欄も、空欄として比べる。無効なレコードは `"#disabled = true"`、キーが重複したレコードは `"#duplicate = true"` で探せる。条件を付けると、ラベルの行は返さない。
 - `,` を含む文字列のキーは、`apply` で指定する。
 
 ## 3. コマンド
@@ -52,7 +52,7 @@ tm.bat <コマンド> [対象] [オプション]
 | `schema 種別` | JSON Schema 本体 |
 | `list` | テーブルの一覧。`id`（テーブル名）、`name`（表示名）、`memo`（説明）、件数、出力先を返す。`groups` に、グループの `id`、`name`、`memo` と、属するテーブルを示す順に返す。`id` が空の項目は、グループに属さないテーブルを表す |
 | `info T` | 定義、実際の型（不明なら `null`）、件数、照合値、参照先、参照元のテーブル |
-| `get T [レコードの指定] [--columns 名前,名前] [--limit N] [--offset N] [--resolve]` | レコード。行番号と有効かどうかを付ける。`--limit` の既定は 100 件とし、条件に合う全件数を `matched` に返す。`--resolve` は、参照先の表示用の値と、既定値を補った値も返す |
+| `get T [レコードの指定] [--columns 名前,名前] [--limit N] [--offset N] [--resolve]` | レコード。行番号と有効かどうかを付ける。ラベルの行は、行番号と `label` だけを返す。`--limit` の既定は 100 件とし、条件に合う全件数を `matched` に返す。`--resolve` は、参照先の表示用の値と、既定値を補った値も返す |
 | `refs T [--key 値]` | 参照元のテーブル、カラム、行 |
 | `validate [T] [--export]` | 検査の結果。`--export` は、エクスポートの基準で判定する |
 | `history` | 保存履歴。新しい順 |
@@ -69,6 +69,7 @@ tm.bat <コマンド> [対象] [オプション]
 | `rename T --to 名前` | テーブル名と、その参照を変える | `RenameTable` |
 | `delete T` | テーブルを消す。確認が必要 | `DeleteTable` |
 | `put T --input FILE [--mode upsert\|insert\|replace]` | レコードをまとめて書く。第 3.3 節 | `PutRows` |
+| `label T 文字 [--before N \| --rows 行番号]` | [ラベルの行](01-Specification.md#72-ラベルの行) を加える。`--rows` では、そのラベルの文字を変える | `PutRows`、`SetLabel` |
 | `set T レコードの指定 名前=値 ...` | 指定したレコードの値を変える。値は、第 3.4 節の表記で書く | `SetCells` |
 | `disable T レコードの指定`、`enable T レコードの指定` | 無効、有効にする | `DisableRows`、`EnableRows` |
 | `delete-rows T レコードの指定` | レコードを消す。確認が必要 | `DeleteRows` |
@@ -84,7 +85,8 @@ tm.bat <コマンド> [対象] [オプション]
 
 - JSON は、レコードの配列とする。書かなかった項目は、更新では変えず、追加では空欄にする。`null` は空欄にする。
 - CSV は UTF-8 とし、1 行目にカラム名を書く。配列は `material_ids[0]` のように、0 から始まる番号を付け、全要素の見出しを書く。空のセルは空欄にする。長さ 0 の文字列は CSV では表せない。真偽値は大文字でもよい。
-- どちらも、`#disabled` の項目で無効なレコードを表せる。
+- どちらも、`#disabled` の項目で無効なレコードを表せる。`#label` の項目に文字を書くと、ラベルの行になる。
+- `--mode insert` に `--allow-duplicates` を付けると、キーが重複するレコードも加え、[直すまで無効として扱う](01-Specification.md#71-キーが重複したレコード)。
 
 | モード | 動作 |
 | --- | --- |
@@ -179,15 +181,16 @@ tm.bat <コマンド> [対象] [オプション]
 
 | 操作 | 必須項目 | 任意項目 |
 | --- | --- | --- |
-| `PutRows` | `table`、`rows`（レコードの配列） | `mode`、`before`（追加する位置の行番号） |
+| `PutRows` | `table`、`rows`（レコードの配列） | `mode`、`before`（追加する位置の行番号）、`allowDuplicates`（`insert` のときだけ） |
 | `SetCells` | `table`、`keys` か `rows`、`values` | なし |
 | `MoveRows` | `table`、`keys` か `rows`、`before`（末尾は `null`） | なし |
 | `SortRows` | `table`、`by`（`{ "column": 名前, "descending": false }` の配列） | なし |
 | `DeleteRows`、`DisableRows`、`EnableRows` | `table`、`keys` か `rows` | なし |
+| `SetLabel` | `table`、`rows`、`label` | なし |
 | `ChangeKey` | `table`、`from`、`to`（どちらもキーの値の配列） | なし |
 
-- `MoveRows` は、選んだレコードを、今の順番のまま移す。`SortRows` は、既定値を補った値で比べ、空欄を末尾に置く。配列のカラムは使えない。
-- `PutRows` の `rows` だけは、行番号ではなくレコードを表す。
+- `MoveRows` は、選んだレコードを、今の順番のまま移す。`SortRows` は、既定値を補った値で比べ、空欄を末尾に置く。ラベルがあれば、その範囲ごとに並べ替える。配列のカラムは使えない。
+- `PutRows` の `rows` だけは、行番号ではなくレコードを表す。`{ "#label": "道具" }` と書くと、ラベルの行を加える。
 - `SetCells` の `values` には、`"material_ids[0]"` のように、配列の要素も指定できる。`null` は空欄を表す。
 - `SetCells` や `PutRows` で、参照されているキーの値を変えた場合も、`ChangeKey` と同じように参照元の値を変える。`ChangeKey` は、プライマリーキーを新旧の値だけで指定するための操作である。
 

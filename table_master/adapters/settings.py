@@ -14,6 +14,9 @@ RECENT = 10
 # 自動退避の間隔（分）の選択肢と、既定の値。0 は退避しない
 BACKUPS, BACKUP = (0, 5, 10, 30, 60), 10
 
+# 行の縦幅の倍率（%）の選択肢。最初を既定とする
+SCALES = tuple(range(100, 201, 10))
+
 # 数値の設定の、既定値・下限・上限。
 NUMBERS = dict(undoLimit=(100, 1, 1000), historyGenerations=(50, 1, 1000), historyMegabytes=(512, 1, 65536))
 
@@ -59,6 +62,23 @@ def theme():
 def tips():
     """部品の説明を表示するか。"""
     return load().get("tips") is not False
+
+
+def stripes():
+    """有効な行の色を、1 行ごとに変えるか。"""
+    return load().get("stripes") is not False
+
+
+def row_scale():
+    """行の縦幅の倍率（%）。"""
+    scale = load().get("rowScale")
+    return scale if type(scale) is int and scale in SCALES else SCALES[0]
+
+
+def window():
+    """主画面の位置と大きさ。Qt の saveGeometry の値を文字にしたもの。なければ空とする。"""
+    place = load().get("window")
+    return place if isinstance(place, str) else ""
 
 
 def auto_open():

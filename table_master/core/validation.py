@@ -4,6 +4,7 @@
 """
 
 from . import records, types
+from .forms import DUPLICATE, LABEL
 from .problem import Problem
 from .tables import NAME, beyond
 
@@ -70,10 +71,11 @@ def _check_definition(catalog, table):
 def key_index(table, name):
     """ユニークなキーの値から、有効なレコードがあるかを得る辞書。"""
     column, result = table.column[name], {}
-    values = [row.get(name) for row in table.rows]
-    if None not in values and len(found := dict(zip(values, map(records.enabled, table.rows)))) == len(values):
+    rows = records.data(table.rows)
+    values = [row.get(name) for row in rows]
+    if None not in values and len(found := dict(zip(values, map(records.enabled, rows)))) == len(values):
         return found
-    for row in table.rows:
+    for row in rows:
         value = records.effective(column, row)
         if value is not None:
             result[value] = result.get(value, False) or records.enabled(row)
@@ -114,6 +116,8 @@ def check_records(catalog, table, only=None):
     """
     found, common, exported_table = [], [], bool(table.outputs())
     active = [records.enabled(row) for row in table.rows]
+    lines = [(number, row) for number, row in enumerate(table.rows) if LABEL not in row]
+    rows = [row for _, row in lines]
 
     def add(code, text, number, exported, **place):
         key = records.identity(table, table.rows[number])
@@ -121,9 +125,9 @@ def check_records(catalog, table, only=None):
             place["key"] = list(key)
         found.append((number, Problem(code, text, table=table.name, row=number + 1, **place), exported and active[number]))
 
-    if only is None and len(table.rows) > MAXIMUM_ROWS:
-        common.append((Problem("SCALE_EXCEEDED", f"レコードが {len(table.rows)} 件あります。{MAXIMUM_ROWS} 件以下を想定しています。",
-                               table=table.name, value=len(table.rows)), False))
+    if only is None and len(rows) > MAXIMUM_ROWS:
+        common.append((Problem("SCALE_EXCEEDED", f"レコードが {len(rows)} 件あります。{MAXIMUM_ROWS} 件以下を想定しています。",
+                               table=table.name, value=len(rows)), False))
     if only is None and table.single and sum(active) != 1:
         common.append((Problem("SINGLE_ROW_COUNT", f"有効なレコードが {sum(active)} 件あります。1 件だけにしてください。",
                                table=table.name, value=sum(active)), exported_table))
@@ -138,10 +142,10 @@ def check_records(catalog, table, only=None):
         if column.reference:
             target = f"{column.reference['table']} の {column.reference['column']}"
             index = key_index(catalog.tables[column.reference["table"]], column.reference["column"])
-        if sound(column, table.rows, index, constant or large):
+        if sound(column, rows, index, constant or large):
             continue
         filled = False  # 既定値を使う有効なレコードがあるか
-        for number, row in enumerate(table.rows):
+        for number, row in lines:
             for element, value in records.cells(column, row):
                 place = dict(column=name) if element is None else dict(column=name, index=element)
                 label = name if element is None else f"{name}[{element}]"
@@ -165,23 +169,31 @@ def check_records(catalog, table, only=None):
         if filled and index is not None and not index.get(column.default):
             common.append((Problem("BROKEN_REFERENCE", f"既定値の {column.default} は、{target} にないか、無効なレコードです。",
                                    table=table.name, column=name, value=column.default), exported))
+    settled = {number for number, row in lines if DUPLICATE in row} if only is None else set()
     for key in table.keys:
         if not key.unique or only is not None:
             continue
         if len(key.columns) == 1:
-            values = [row.get(key.columns[0]) for row in table.rows]
+            values = [row.get(key.columns[0]) for row in rows]
             if None not in values and len(set(values)) == len(values):
                 continue
         seen, exported = {}, bool(table.key_outputs(key))
-        for number, row in enumerate(table.rows):
+        # 先に、有効なレコードの値を調べ、重なっている印のあるレコードを、その写しとして扱う
+        for number, row in sorted(lines, key=lambda item: DUPLICATE in item[1]):
             values = records.key_values(table, key, row)
             if values is None:
                 continue
             first = seen.setdefault(values, number)
-            if first != number:
+            if first != number and DUPLICATE in row:
+                settled.discard(number)
+                add("DUPLICATE_KEY", f"{key.title}の値 {'、'.join(map(str, values))} が、{first + 1} 行目と重複しています。直すまで、無効なレコードとして扱います。",
+                    number, False, column=key.columns[0], value=list(values))
+            elif first != number:
                 add("DUPLICATE_KEY", f"{key.title}の値 {'、'.join(map(str, values))} が、{first + 1} 行目と重複しています。", number, exported,
                     column=key.columns[0], value=list(values))
                 # 無効なレコードとの重複も、出力を止める
                 found[-1] = (*found[-1][:2], exported)
+    for number in settled:
+        add("DUPLICATE_KEY", f"{DUPLICATE} の印が残っているため、無効なレコードとして扱います。このテーブルを次に変更すると、印を外します。", number, False)
     found.sort(key=lambda item: item[0])
     return common + [item[1:] for item in found]

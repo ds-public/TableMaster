@@ -4,8 +4,8 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QPainter, QPen
 
 from . import document
-from .grid import HEADS, SYSTEM, describe_system
-from .sheet import CONTROL, LEFT, MIDDLE, MOVES, ROW, SHIFT, Sheet, short
+from .grid import HEADS, describe_system
+from .sheet import CONTROL, LEFT, MIDDLE, MOVES, SHIFT, Sheet, short
 
 # 見出し、示すシステム行の番号（値は None）、はじめの幅
 PARTS = (("表示名", 5, 170), ("値", None, 260), ("名前", 2, 150), ("型", 3, 150), ("検査", 4, 200), ("出力先", 0, 110))
@@ -16,11 +16,11 @@ class Single(Sheet):
     def __init__(self, doc, perform):
         super().__init__(doc, perform)
         self.sizes = {title: width for title, _, width in PARTS}
-        self.top = SYSTEM + 1
         self.folded = False
         self.apply()
 
     def apply(self):
+        self.top = self.system_height + 1
         self.lefts = [0]
         for title, _, _ in PARTS:
             self.lefts.append(self.lefts[-1] + self.sizes[title])
@@ -45,7 +45,7 @@ class Single(Sheet):
 
     def ranges(self):
         area = self.viewport().size()
-        page = max(1, (area.height() - self.top) // ROW)
+        page = max(1, (area.height() - self.top) // self.row_height)
         self.verticalScrollBar().setPageStep(page)
         self.verticalScrollBar().setRange(0, max(0, self.rows() - page))
         self.horizontalScrollBar().setPageStep(area.width())
@@ -57,23 +57,23 @@ class Single(Sheet):
         return self.lefts[part] - self.horizontalScrollBar().value()
 
     def y(self, row):
-        return self.top + (row - self.verticalScrollBar().value()) * ROW
+        return self.top + (row - self.verticalScrollBar().value()) * self.row_height
 
     def rect(self, row, column):
-        return QRect(self.x(VALUE), self.y(row), self.lefts[VALUE + 1] - self.lefts[VALUE], ROW)
+        return QRect(self.x(VALUE), self.y(row), self.lefts[VALUE + 1] - self.lefts[VALUE], self.row_height)
 
     def column_at(self, x):
         return 0
 
     def row_at(self, y):
-        return min(max(0, (y - self.top) // ROW + self.verticalScrollBar().value()), max(0, self.rows() - 1))
+        return min(max(0, (y - self.top) // self.row_height + self.verticalScrollBar().value()), max(0, self.rows() - 1))
 
     def paintEvent(self, event):
         p, c, doc = QPainter(self.viewport()), self.colors(), self.doc
         area = self.viewport().rect()
         p.fillRect(area, c["head"])
         top = self.verticalScrollBar().value()
-        rows = range(top, min(self.rows(), top + area.height() // ROW + 2))
+        rows = range(top, min(self.rows(), top + area.height() // self.row_height + 2))
         right, bottom = self.x(len(PARTS)), min(area.height(), self.y(self.rows()))
         line, (r0, r1, _, _) = QPen(c["line"], 0), self.region()
         p.setClipRect(self.body())
@@ -82,7 +82,7 @@ class Single(Sheet):
             info, index = doc.cells[cell]
             unused = not doc.table.outputs(info) or bool(info.lost)
             for part, (_, item, _) in enumerate(PARTS):
-                box = QRect(self.x(part), self.y(row), self.lefts[part + 1] - self.lefts[part], ROW)
+                box = QRect(self.x(part), self.y(row), self.lefts[part + 1] - self.lefts[part], self.row_height)
                 if item is None:
                     found, chosen = doc.problems(0, cell), r0 <= row <= r1 and self.picked is None
                     p.fillRect(box, c["select"] if chosen else c["error" if any(s for _, s in found) else "caution"] if found
@@ -102,7 +102,7 @@ class Single(Sheet):
                     text += f"[{index}]"
                 width = box.width() - 10
                 if item == 2 and "obsolete" in info.data:
-                    mark = QRect(box.right() - 45, box.y() + 3, 42, ROW - 7)
+                    mark = QRect(box.right() - 45, box.y() + 3, 42, self.row_height - 7)
                     p.fillRect(mark, c["badge"])
                     p.setFont(self.small)
                     p.setPen(c["badge_text"])
@@ -127,14 +127,14 @@ class Single(Sheet):
         p.setFont(self.small)
         for part, (title, _, _) in enumerate(PARTS):
             p.setPen(c["weak"])
-            p.drawText(QRect(self.x(part) + 5, 0, self.lefts[part + 1] - self.lefts[part] - 8, SYSTEM), LEFT | MIDDLE, title)
+            p.drawText(QRect(self.x(part) + 5, 0, self.lefts[part + 1] - self.lefts[part] - 8, self.system_height), LEFT | MIDDLE, title)
             p.setPen(line)
             p.drawLine(self.x(part + 1) - 1, 0, self.x(part + 1) - 1, self.top)
         p.fillRect(QRect(0, self.top - 2, right, 2), c["edge"])
 
     def system_rect(self, item, cell):
         part = next(n for n, (_, i, _) in enumerate(PARTS) if i == item)
-        return QRect(self.x(part), self.y(cell), self.lefts[part + 1] - self.lefts[part], ROW)
+        return QRect(self.x(part), self.y(cell), self.lefts[part + 1] - self.lefts[part], self.row_height)
 
     def select(self, row, column, extend=False, show=True):
         self.picked = None
@@ -191,6 +191,7 @@ class Single(Sheet):
             if same and not right and (arrow := self.arrow()) and arrow.contains(x, y):
                 self.drop_down()
                 return
+            self.again = same and not right and self.extent == self.current and not event.modifiers() & SHIFT and self.direct(row)
             self.select(row, 0, bool(event.modifiers() & SHIFT), show=False)
             if right:
                 return
@@ -238,5 +239,5 @@ class Single(Sheet):
         if y >= self.y(self.rows()) or x >= self.x(len(PARTS)):
             return QRect()
         part = self.part_at(x)
-        top, height = (0, self.top) if y < self.top else (self.y(self.row_at(y)), ROW)
+        top, height = (0, self.top) if y < self.top else (self.y(self.row_at(y)), self.row_height)
         return QRect(self.x(part), top, self.sizes[PARTS[part][0]], height)

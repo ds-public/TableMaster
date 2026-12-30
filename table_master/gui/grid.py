@@ -3,18 +3,20 @@
 すべての部分を同じスクロール量から 1 回で描くため、固定した部分と動く部分がずれない。
 """
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 
 from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QFontMetrics, QPainter, QPen
 
-from . import document
+from ..core.forms import DUPLICATE, LABEL
+from . import clipboard, document
 from .document import LABELS
-from .sheet import CONTROL, LEFT, MIDDLE, MOVES, RIGHT, ROW, SHIFT, Sheet, short
+from .sheet import CONTROL, LEFT, MIDDLE, MOVES, RIGHT, SHIFT, Sheet, short
 
-SYSTEM = 16
 NUMBER, CHECK, MARK = 46, 24, 16
 SIDE = NUMBER + CHECK
+FOLD = 18  # ラベルの行の、折り畳みの印の幅
+EMPTY = "（ラベル）"
 # システム行の見出しの説明
 HEADS = tuple(f"{text}\nセルをダブルクリックすると、設定を開きます" for text in (
     "出力先: クライアント用、サーバー用、共用のどれに出力するか", "キー: レコードを区別し、検索するためのカラム",
@@ -26,6 +28,7 @@ LEAVING = {*MOVES, *(getattr(Qt.Key, f"Key_{n}") for n in ("PageUp", "PageDown",
 
 
 class Grid(Sheet):
+    striped = True  # 有効な行の色を、1 行ごとに変えるか。すべての表に共通
     menu_asked = Signal(int, object)  # 並べ替えと絞り込みの印を押した列と、画面での位置
 
     def __init__(self, doc, perform):
@@ -34,6 +37,7 @@ class Grid(Sheet):
         self.folded = False
         self.sizes = {}  # セルの名前から、列幅を得る辞書
         self.drop = None  # ドラッグ中の行を差し込む位置
+        self.frozen = None  # 固定した行の最初と、最後の次、同じく列
         self.apply()
 
     # ---- 寸法
@@ -41,13 +45,19 @@ class Grid(Sheet):
     def apply(self):
         """高さ、列幅、レコードの変更を反映する。"""
         self.shown = [5] if self.folded else list(range(6))
-        self.top = len(self.shown) * SYSTEM + 1
+        self.top = len(self.shown) * self.system_height + 1
         self.lefts = [0]
         for cell in range(len(self.doc.cells)):
             name = self.doc.label(cell)
             if name not in self.sizes:
                 self.sizes[name] = self.suitable(cell)
             self.lefts.append(self.lefts[-1] + self.sizes[name])
+        if self.frozen:
+            # 固定していない行と列を、少なくとも 1 つは残す
+            r0, r1, c0, c1 = self.frozen
+            r1, c1 = min(r1, self.rows() - 1), min(c1, self.columns() - 1)
+            r0, c0 = min(r0, r1), min(c0, c1)
+            self.frozen = (r0, r1, c0, c1) if self.rows() and (r1 > r0 or c1 > c0) else None
         super().apply()
 
     def suitable(self, cell):
@@ -76,36 +86,162 @@ class Grid(Sheet):
     def row_label(self, row):
         return f"{self.doc.number(row)} 行" if row < len(self.doc.order) else "新しい行"
 
+    # ---- ラベルの行
+
+    def heading(self, row):
+        return self.doc.heading(row)
+
+    def set_heading(self, row, text):
+        if text != self.heading(row):
+            self.perform([dict(op="SetLabel", table=self.doc.name, rows=[self.doc.number(row)], label=text)], "ラベルの変更")
+
+    def close_labels(self, numbers, on):
+        """行の番号で指定したラベルを折り畳むか、開く。固定した行と選んでいる行は、同じ行のままにする。"""
+        order = self.doc.order
+        real = lambda place: order[place] if place < len(order) else len(self.doc.table.rows)
+        edges = [real(n) for n in self.frozen[:2]] if self.frozen else None
+        chosen = real(self.current[0])
+        self.doc.close(numbers, on)
+        order, sort = self.doc.order, self.doc.sort
+        if chosen in self.doc.owner and chosen not in order:
+            chosen = self.doc.owner[chosen]
+        row = order.index(chosen) if chosen in order else len(order)
+        if edges and not sort:
+            self.frozen = (*(bisect_left(order, n) for n in edges), *self.frozen[2:])
+        self.apply()
+        self.select(row, self.current[1], show=False)
+
+    def fold_label(self, row=None):
+        """選んでいる行が属するラベルを、折り畳むか、開く。"""
+        number = self.doc.section(self.current[0] if row is None else row)
+        if number is not None and self.commit():
+            self.close_labels([number], id(self.doc.table.rows[number]) not in self.doc.closed)
+
+    def fold_labels(self, on):
+        if self.commit():
+            self.close_labels(list(self.doc.sections), on)
+
+    # 固定した行と列は、表の左上に置いたままにする。残りは、固定した分を詰めて並べ、スクロールで動かす。
+    # 固定した行より前の行も、スクロールで見られる。
+
+    def held(self):
+        """（固定した行の数、固定した列の幅）。"""
+        if not self.frozen:
+            return 0, 0
+        r0, r1, c0, c1 = self.frozen
+        return r1 - r0, self.lefts[c1] - self.lefts[c0]
+
+    def holds_row(self, row):
+        return bool(self.frozen) and self.frozen[0] <= row < self.frozen[1]
+
+    def holds_column(self, column):
+        return bool(self.frozen) and self.frozen[2] <= column < self.frozen[3]
+
+    def pane(self, row, column):
+        """セルが見える範囲。固定した部分と重なる所を除く。"""
+        height, width = self.held()
+        body = self.body()
+        return body.adjusted(0 if self.holds_column(column) or self.heading(row) is not None else width, 0 if self.holds_row(row) else height * self.row_height, 0, 0)
+
+    def line(self, row):
+        """縦のスクロール量で表した、行の位置。固定した行なら None。"""
+        if self.holds_row(row):
+            return None
+        return row - self.held()[0] if self.frozen and row >= self.frozen[1] else row
+
+    def first_row(self):
+        """見えている最初の行。"""
+        return self.row_at(self.top)
+
+    def freeze(self, on=True):
+        """選んでいるセルの、上に見えている行と、左に見えている列を固定する。"""
+        if on and self.doc.cells:
+            self.frozen = None
+            self.ranges()
+            self.reveal()
+            row, column = self.current
+            top, left = self.first_row(), self.column_at(SIDE)
+            self.frozen = (min(top, row), row, min(left, column), column)
+            if self.frozen[0] == row and self.frozen[2] == column:
+                self.frozen = None
+                self.complain("上にも左にも、固定する行と列がありません。固定する行の下、列の右のセルを選んでください。")
+            self.apply()
+            if self.frozen:
+                self.verticalScrollBar().setValue(self.frozen[0])
+                self.horizontalScrollBar().setValue(self.lefts[self.frozen[2]])
+        else:
+            self.frozen = None
+            self.apply()
+
     def ranges(self):
-        area = self.viewport().size()
-        page = max(1, (area.height() - self.top) // ROW)
+        area, (height, held) = self.viewport().size(), self.held()
+        page = max(1, (area.height() - self.top) // self.row_height - height)
         self.verticalScrollBar().setPageStep(page)
-        self.verticalScrollBar().setRange(0, max(0, self.rows() - page))
-        width = max(1, area.width() - SIDE)
+        self.verticalScrollBar().setRange(0, max(0, self.rows() - height - page))
+        width = max(1, area.width() - SIDE - held)
         self.horizontalScrollBar().setPageStep(width)
         self.horizontalScrollBar().setSingleStep(40)
-        self.horizontalScrollBar().setRange(0, max(0, self.lefts[-1] + 40 - width))
+        self.horizontalScrollBar().setRange(0, max(0, self.lefts[-1] - held + 40 - width))
         self.place_editor()
 
     def x(self, column):
-        return SIDE + self.lefts[column] - self.horizontalScrollBar().value()
+        """列の左端。列の数を渡すと、表の右端。"""
+        if self.holds_column(column):
+            return SIDE + self.lefts[column] - self.lefts[self.frozen[2]]
+        width = self.held()[1]
+        before = 0 if self.frozen and column >= self.frozen[3] else width
+        return SIDE + before + self.lefts[column] - self.horizontalScrollBar().value()
+
+    def right(self, column):
+        """列の右端の次。固定した列の境目では、次の列の左端と違う。"""
+        return self.x(column) + self.lefts[column + 1] - self.lefts[column]
 
     def y(self, row):
-        return self.top + (row - self.verticalScrollBar().value()) * ROW
+        line = self.line(row)
+        if line is None:
+            return self.top + (row - self.frozen[0]) * self.row_height
+        return self.top + (self.held()[0] + line - self.verticalScrollBar().value()) * self.row_height
 
     def rect(self, row, column):
-        return QRect(self.x(column), self.y(row), self.lefts[column + 1] - self.lefts[column], ROW)
+        if self.heading(row) is not None:
+            # ラベルは、横にスクロールしても左端に示す
+            return QRect(SIDE, self.y(row), max(120, min(self.viewport().width(), self.x(self.columns())) - SIDE), self.row_height)
+        return QRect(self.x(column), self.y(row), self.lefts[column + 1] - self.lefts[column], self.row_height)
 
     def column_at(self, x):
-        return min(max(0, bisect_right(self.lefts, x - SIDE + self.horizontalScrollBar().value()) - 1), max(0, self.columns() - 1))
+        place, width = x - SIDE, self.held()[1]
+        if width and place < width:
+            place = max(0, place) + self.lefts[self.frozen[2]]
+        else:
+            place += self.horizontalScrollBar().value() - width
+            if width and place >= self.lefts[self.frozen[2]]:
+                place += width
+        return min(max(0, bisect_right(self.lefts, place) - 1), max(0, self.columns() - 1))
 
     def row_at(self, y):
-        return min(max(0, (y - self.top) // ROW + self.verticalScrollBar().value()), max(0, self.rows() - 1))
+        place, height = (y - self.top) // self.row_height, self.held()[0]
+        if height and place < height:
+            place = max(0, place) + self.frozen[0]
+        else:
+            place += self.verticalScrollBar().value() - height
+            if height and place >= self.frozen[0]:
+                place += height
+        return min(max(0, place), max(0, self.rows() - 1))
+
+    def part(self, column):
+        """列が属するカラムのうち、固定した部分との境目で切れずに続く範囲。"""
+        start, end = self.span(column)
+        for edge in self.frozen[2:] if self.frozen else ():
+            if edge <= column:
+                start = max(start, edge)
+            else:
+                end = min(end, edge)
+        return start, end
 
     def system_rect(self, item, cell):
-        start, end = self.span(cell)
-        row = self.shown.index(item) if item in self.shown else len(self.shown) - 1
-        return QRect(self.x(start), row * SYSTEM, self.x(end) - self.x(start), SYSTEM).intersected(QRect(SIDE, 0, self.viewport().width() - SIDE, self.top))
+        start, end = self.part(cell)
+        row, left = self.shown.index(item) if item in self.shown else len(self.shown) - 1, self.pane(0, start).left()
+        return QRect(self.x(start), row * self.system_height, self.right(end - 1) - self.x(start), self.system_height).intersected(QRect(left, 0, self.viewport().width() - left, self.top))
 
     def rename(self, old, new):
         self.sizes |= {new + label.removeprefix(old): size for label, size in self.sizes.items() if label.partition("[")[0] == old}
@@ -134,31 +270,92 @@ class Grid(Sheet):
             p.setPen(c["weak"])
             p.drawText(area, Qt.AlignmentFlag.AlignCenter, "カラムがありません")
             return
-        table, order = doc.table, doc.order
-        first, last = self.column_at(SIDE), self.column_at(area.width())
-        top = self.verticalScrollBar().value()
-        rows = range(top, min(self.rows(), top + body.height() // ROW + 2))
-        r0, r1, c0, c1 = self.region()
+        order, (height, width) = doc.order, self.held()
+        # 固定した部分と動く部分の、（行、上端、高さ）と（列、左端、幅）
+        top, left = self.top + height * self.row_height, SIDE + width
+        count = (area.height() - top) // self.row_height + 2
+        row_parts = [(range(*self.frozen[:2]) if height else [], self.top, height * self.row_height),
+                     (self.moving_rows(count), top, area.height() - top)]
+        first, last = self.column_at(left), self.column_at(max(left, area.width()))
+        column_parts = [(range(*self.frozen[2:]) if width else [], SIDE, width),
+                        ([n for n in range(first, last + 1) if not self.holds_column(n)], left, area.width() - left)]
         line = QPen(c["line"], 0)
-        right, bottom = min(area.width(), self.x(self.columns())), min(area.height(), self.y(self.rows()))
-        lines = [(row, table.rows[order[row]] if row < len(order) else {}) for row in rows]
+        right, bottom = min(area.width(), max(left, self.x(self.columns()))), min(area.height(), max(top, self.y(self.rows())))
+        for rows, y, tall in row_parts:
+            lines = [(row, doc.table.rows[order[row]] if row < len(order) else {}) for row in rows]
+            for columns, x, wide in column_parts:
+                if rows and columns:
+                    p.setClipRect(QRect(x, y, wide, tall).intersected(body))
+                    self.draw_cells(p, lines, columns, right, bottom, c, line)
+            if rows:
+                p.setClipRect(QRect(SIDE, y, area.width() - SIDE, tall).intersected(body))
+                self.draw_labels(p, lines, right, c, line)
+            p.setClipRect(QRect(0, y, SIDE, tall).intersected(QRect(0, self.top, SIDE, body.height())))
+            self.draw_numbers(p, lines, bottom, c, line)
+        _, _, c0, c1 = self.region()
+        for columns, x, wide in column_parts:
+            p.setClipRect(QRect(x, 0, wide, self.top))
+            place = 0
+            while place < len(columns):
+                start, end = self.part(columns[place])
+                self.draw_system(p, start, end, c0 <= end - 1 and start <= c1, c, line)
+                while place < len(columns) and columns[place] < end:
+                    place += 1
+        p.setClipping(False)
+        p.setPen(QPen(c["edge"], 0))
+        if height:
+            p.drawLine(0, top - 1, right - 1, top - 1)
+        if width:
+            p.drawLine(left - 1, 0, left - 1, bottom - 1)
+        p.setClipRect(QRect(0, 0, SIDE, self.top))
+        for index, item in enumerate(self.shown):
+            y = index * self.system_height
+            if item == 5:
+                p.fillRect(QRect(0, y, SIDE, self.system_height), c["heading"])
+            p.setFont(self.bold if item == 5 else self.small)
+            p.setPen(c["text"] if item == 5 else c["weak"])
+            text = ("▸ " if self.folded else "▾ ") + LABELS[item] if item == 5 else LABELS[item]
+            p.drawText(QRect(6, y, SIDE - 8, self.system_height), LEFT | MIDDLE, text)
+            p.setPen(line)
+            p.drawLine(0, y + self.system_height - 1, SIDE, y + self.system_height - 1)
+        p.setClipping(False)
+        p.setPen(QPen(c["edge"], 0))
+        p.drawLine(SIDE - 1, 0, SIDE - 1, self.top)
+        p.fillRect(QRect(0, self.top - 2, right, 2), c["edge"])
 
-        # データ
-        p.setClipRect(body)
+    def moving_rows(self, count):
+        """スクロールで動く部分に見えている行。"""
+        height, start = self.held()[0], self.verticalScrollBar().value()
+        lines = range(start, min(self.rows() - height, start + count))
+        return [n + height if height and n >= self.frozen[0] else n for n in lines]
+
+    def draw_cells(self, p, lines, columns, right, bottom, c, line):
+        """1 つの部分の、データのセルを描く。"""
+        doc, table, order = self.doc, self.doc.table, self.doc.order
+        r0, r1, c0, c1 = self.region()
         p.fillRect(QRect(SIDE, self.top, right - SIDE, bottom - self.top), c["field"])
         p.setFont(self.normal)
-        for column in range(first, last + 1):
+        for column in columns:
             info = doc.cells[column][0]
             x, width = self.x(column), self.lefts[column + 1] - self.lefts[column]
             unused = not table.outputs(info) or bool(info.lost)
             if unused:
                 p.fillRect(QRect(x, self.top, width, bottom - self.top), c["disabled"])
             for row, record in lines:
-                box, off = QRect(x, self.y(row), width, ROW), not doc.enabled(row)
-                if off and not unused:
+                if self.heading(row) is not None:
+                    continue
+                # キーが重なっている行は、直す必要があるキーだけを、ふつうの見え方にする
+                fixing = bool(doc.repeated) and row < len(order) and order[row] in doc.repeated
+                box, off = QRect(x, self.y(row), width, self.row_height), not doc.enabled(row) and (not fixing or doc.locked(row, column) is not None)
+                if row >= len(order):
+                    # 新しいレコードを入力する行
+                    p.fillRect(box, c["append"])
+                elif off and not unused:
                     p.fillRect(box, c["disabled"])
+                elif self.striped and not unused and row < len(order) and doc.striped[row]:
+                    p.fillRect(box, c["stripe"])
                 found = doc.problems(row, column)
-                if found:
+                if found and not (fixing and not any(stops for _, stops in found)):
                     p.fillRect(box, c["error" if any(stops for _, stops in found) else "caution"])
                 if r0 <= row <= r1 and c0 <= column <= c1 and self.picked is None:
                     p.fillRect(box, c["select"])
@@ -167,77 +364,95 @@ class Grid(Sheet):
                 if found:
                     self.draw_problems(p, box, found, c)
         p.setPen(line)
-        for column in range(first, last + 1):
-            x = self.x(column + 1) - 1
+        for column in columns:
+            x = self.right(column) - 1
             p.drawLine(x, self.top, x, bottom - 1)
-        for row in rows:
-            y = self.y(row + 1) - 1
+        for row, _ in lines:
+            y = self.y(row) + self.row_height - 1
             p.drawLine(SIDE, y, right - 1, y)
-        if self.picked is None:
+        # 選んでいるセルの枠は、そのセルがある部分にだけ描く
+        row, column = self.current
+        if self.picked is None and self.heading(row) is None and self.holds_row(row) == self.holds_row(lines[0][0]) and self.holds_column(column) == self.holds_column(columns[0]):
             self.draw_arrow(p, c)
             p.setPen(QPen(c["accent"], 2))
-            p.drawRect(self.rect(*self.current).adjusted(0, 0, -1, -1))
-        if self.drop is not None:
+            p.drawRect(self.rect(row, column).adjusted(0, 0, -1, -1))
+        if self.drop is not None and (self.holds_row(self.drop) == self.holds_row(lines[0][0])):
             p.fillRect(QRect(SIDE, self.y(self.drop) - 2, right - SIDE, 3), c["accent"])
 
-        # 行番号と有効
-        p.setClipRect(QRect(0, self.top, SIDE, body.height()))
+    def draw_labels(self, p, lines, right, c, line):
+        """1 つの部分の、ラベルの行を描く。文字の左端は、どのラベルでも同じにする。"""
+        r0, r1, _, _ = self.region()
+        for row, _ in lines:
+            text = self.heading(row)
+            if text is None:
+                continue
+            box, chosen = self.rect(row, 0), self.picked is None and r0 <= row <= r1
+            p.fillRect(QRect(SIDE, box.top(), right - SIDE, self.row_height), c["select" if chosen else "label"])
+            p.setFont(self.heavy)
+            p.setPen(c["label_text"] if text else c["weak"])
+            p.drawText(box.adjusted(6, 0, -5, 0), LEFT | MIDDLE, short(self.heavy, text or EMPTY, box.width() - 12))
+            p.setPen(line)
+            p.drawLine(SIDE, box.bottom(), right - 1, box.bottom())
+            if self.picked is None and row == self.current[0]:
+                p.setPen(QPen(c["accent"], 2))
+                p.drawRect(box.adjusted(0, 0, -1, -1))
+            if self.drop == row:
+                p.fillRect(QRect(SIDE, box.top() - 2, right - SIDE, 3), c["accent"])
+
+    def draw_numbers(self, p, lines, bottom, c, line):
+        """1 つの部分の、行番号と有効の印を描く。"""
+        order, (r0, r1, _, _) = self.doc.order, self.region()
         for row, _ in lines:
             y, real = self.y(row), row < len(order)
+            if self.heading(row) is not None:
+                p.fillRect(QRect(0, y, SIDE, self.row_height), c["select" if r0 <= row <= r1 and self.picked is None else "label"])
+                p.setPen(c["label_text"])
+                p.setFont(self.bold)
+                p.drawText(QRect(4, y, FOLD, self.row_height), LEFT | MIDDLE, "▶" if self.doc.is_closed(row) else "▼")
+                p.drawText(QRect(FOLD, y, SIDE - FOLD - 4, self.row_height), LEFT | MIDDLE, str(self.doc.amount(row)))
+                p.setPen(line)
+                p.drawLine(0, y + self.row_height - 1, SIDE, y + self.row_height - 1)
+                continue
+            if not real:
+                p.fillRect(QRect(0, y, SIDE, self.row_height), c["append"])
             if r0 <= row <= r1 and self.picked is None:
-                p.fillRect(QRect(0, y, NUMBER, ROW), c["select"])
+                p.fillRect(QRect(0, y, NUMBER, self.row_height), c["select"])
             p.setPen(c["text"] if r0 <= row <= r1 else c["weak"])
             p.setFont(self.small)
-            p.drawText(QRect(0, y, NUMBER - 6, ROW), RIGHT | MIDDLE, str(order[row] + 1) if real else "＋")
+            p.drawText(QRect(0, y, NUMBER - 6, self.row_height), RIGHT | MIDDLE, str(order[row] + 1) if real else "＋")
             if real:
-                self.tick(p, QRect(NUMBER, y, CHECK, ROW), doc.enabled(row), c)
+                self.tick(p, QRect(NUMBER, y, CHECK, self.row_height), self.doc.enabled(row), c)
             p.setPen(line)
-            p.drawLine(0, y + ROW - 1, SIDE, y + ROW - 1)
-        p.drawLine(NUMBER, self.top, NUMBER, bottom - 1)
+            p.drawLine(0, y + self.row_height - 1, SIDE, y + self.row_height - 1)
+        p.setPen(line)
+        for row, _ in lines:
+            if self.heading(row) is None:
+                p.drawLine(NUMBER, self.y(row), NUMBER, self.y(row) + self.row_height - 1)
         p.setPen(QPen(c["edge"], 0))
         p.drawLine(SIDE - 1, self.top, SIDE - 1, bottom - 1)
-        if self.drop is not None:
+        if self.drop is not None and lines and self.holds_row(self.drop) == self.holds_row(lines[0][0]):
             p.fillRect(QRect(0, self.y(self.drop) - 2, SIDE, 3), c["accent"])
 
-        # システム行
-        p.setClipRect(QRect(SIDE, 0, body.width(), self.top))
-        column = self.span(first)[0]
-        while column <= last:
-            start, end = self.span(column)
-            self.draw_system(p, start, end, c0 <= end - 1 and start <= c1, c, line)
-            column = end
-        p.setClipRect(QRect(0, 0, SIDE, self.top))
-        for index, item in enumerate(self.shown):
-            y = index * SYSTEM
-            p.setFont(self.bold if item == 5 else self.small)
-            p.setPen(c["text"] if item == 5 else c["weak"])
-            text = ("▸ " if self.folded else "▾ ") + LABELS[item] if item == 5 else LABELS[item]
-            p.drawText(QRect(6, y, SIDE - 8, SYSTEM), LEFT | MIDDLE, text)
-            p.setPen(line)
-            p.drawLine(0, y + SYSTEM - 1, SIDE, y + SYSTEM - 1)
-        p.setClipping(False)
-        p.setPen(QPen(c["edge"], 0))
-        p.drawLine(SIDE - 1, 0, SIDE - 1, self.top)
-        p.fillRect(QRect(0, self.top - 2, right, 2), c["edge"])
-
     def draw_system(self, p, start, end, chosen, c, line):
-        info = self.doc.cells[start][0]
-        x, right = self.x(start), self.x(end)
+        info, whole = self.doc.cells[start][0], self.span(start)[0]
+        x, right = self.x(start), self.right(end - 1)
         if not self.doc.table.outputs(info):
             p.fillRect(QRect(x, 0, right - x, self.top), c["disabled"])
         # 横につなげたセルの文字は、見えている範囲に示す
-        seen = max(x, SIDE)
+        seen = max(x, self.pane(0, start).left())
         for index, item in enumerate(self.shown):
-            y, (text, weak) = index * SYSTEM, document.system(self.doc.table, info, item)
-            box = QRect(seen + 5, y, right - seen - 8, SYSTEM)
-            if self.picked == (item, start) or item == 5 and chosen and self.picked is None:
-                p.fillRect(QRect(x, y, right - x, SYSTEM), c["select"])
+            y, (text, weak) = index * self.system_height, document.system(self.doc.table, info, item)
+            box = QRect(seen + 5, y, right - seen - 8, self.system_height)
+            if self.picked == (item, whole) or item == 5 and chosen and self.picked is None:
+                p.fillRect(QRect(x, y, right - x, self.system_height), c["select"])
+            elif item == 5 and self.doc.table.outputs(info):
+                p.fillRect(QRect(x, y, right - x, self.system_height), c["heading"])
             font = self.bold if item == 5 else self.small
             p.setFont(font)
             width = box.width()
             if item == 2 and "obsolete" in info.data:
                 badge = min(42, width)
-                mark = QRect(box.right() - badge + 1, y + 1, badge, SYSTEM - 3)
+                mark = QRect(box.right() - badge + 1, y + 1, badge, self.system_height - 3)
                 p.fillRect(mark, c["badge"])
                 p.setPen(c["badge_text"])
                 p.drawText(mark, Qt.AlignmentFlag.AlignCenter, "非推奨")
@@ -246,23 +461,23 @@ class Grid(Sheet):
                 # 並べ替えと絞り込みの印は、要素ごとに置く
                 for cell in range(start, end):
                     self.draw_mark(p, self.mark_box(cell, y), cell, c)
-                width = min(width, self.x(start + 1) - MARK - seen - 5) if end - start > 1 else width - MARK + 3
+                width = min(width, self.right(start) - MARK - seen - 5) if end - start > 1 else width - MARK + 3
             p.setFont(font)
             p.setPen(c["error_mark" if item == 3 and info.lost else "weak" if weak else "text"])
             if text and width > 4:
                 p.drawText(box, LEFT | MIDDLE, short(font, text, width))
             p.setPen(line)
-            p.drawLine(x, y + SYSTEM - 1, right - 1, y + SYSTEM - 1)
+            p.drawLine(x, y + self.system_height - 1, right - 1, y + self.system_height - 1)
             if found := self.doc.system_marks.get((item, info.name)):
-                self.draw_problems(p, QRect(x, y, 10, SYSTEM), found, c)
-            if self.picked == (item, start):
+                self.draw_problems(p, QRect(x, y, 10, self.system_height), found, c)
+            if self.picked == (item, whole):
                 p.setPen(QPen(c["accent"], 2))
-                p.drawRect(QRect(x + 1, y + 1, right - x - 3, SYSTEM - 2))
+                p.drawRect(QRect(x + 1, y + 1, right - x - 3, self.system_height - 2))
         p.setPen(line)
         p.drawLine(right - 1, 0, right - 1, self.top)
 
     def mark_box(self, cell, y=None):
-        return QRect(self.x(cell + 1) - MARK - 1, (len(self.shown) - 1) * SYSTEM if y is None else y, MARK, SYSTEM - 2)
+        return QRect(self.right(cell) - MARK - 1, (len(self.shown) - 1) * self.system_height if y is None else y, MARK, self.system_height - 2)
 
     def draw_mark(self, p, box, cell, c):
         sort, filtered = self.doc.sort, cell in self.doc.filters
@@ -290,7 +505,7 @@ class Grid(Sheet):
                 item, start = self.picked
                 row = self.shown.index(item) + down if item in self.shown else 0
                 if row >= len(self.shown):
-                    self.select(self.verticalScrollBar().value(), start)
+                    self.select(self.first_row(), start)
                     return True
                 start = self.span(self.span(start)[1] % self.columns() if right > 0 else start - 1 if start else 0)[0] if right else start
                 self.pick(self.shown[max(0, row)], start)
@@ -307,7 +522,7 @@ class Grid(Sheet):
     def pick(self, item, start):
         """システム行のセルを選ぶ。"""
         self.picked = (item, start)
-        self.reveal((min(self.verticalScrollBar().value(), max(0, self.rows() - 1)), start))
+        self.reveal((self.first_row(), start))
         self.moved.emit()
         self.viewport().update()
 
@@ -330,22 +545,85 @@ class Grid(Sheet):
         if self.picked:
             return
         r0, r1, _, _ = self.region()
-        count = r1 - r0 + 1
-        if self.perform(self.doc.insert(r0, count), "行の挿入"):
-            place = r0
-            if self.doc.viewing:
-                # 並べ替えや絞り込みの間は、加えた行が末尾に見える
-                place = len(self.doc.order) - count
-            self.select_range((place, 0), (place + count - 1, self.columns() - 1))
+        self.add_rows([{}] * (r1 - r0 + 1), self.doc.before(r0), "行の挿入")
+
+    def add_rows(self, rows, before, label):
+        """before の行の前に加え、加えた行を選ぶ。変化があれば真。"""
+        if not self.perform([self.doc.add(rows, before)], label):
+            return False
+        self.show_rows(before, len(rows))
+        return True
+
+    def show_rows(self, first, count):
+        """1 始まりの行番号の行を選んで見せる。"""
+        self.doc.show_row(first - 1)
+        self.apply()
+        places = [place for place, number in enumerate(self.doc.order) if first - 1 <= number < first - 1 + count]
+        if places:
+            self.select_range((places[0], 0), (places[-1], self.columns() - 1))
             self.reveal()
+
+    def insert_label(self):
+        """選んでいる行の前にラベルを加え、文字の入力を始める。"""
+        if self.picked or not self.add_rows([{LABEL: ""}], self.doc.before(self.region()[0]), "ラベルの挿入"):
+            return
+        self.select(self.current[0], 0)
+        # 絞り込みで見えない場合は、入力を始めない
+        if self.heading(self.current[0]) == "":
+            self.edit()
+
+    def duplicate_rows(self):
+        """選んでいる行の写しを、その次に加える。"""
+        numbers, rows = self.doc.whole_rows(self.chosen_rows()), self.doc.table.rows
+        if numbers:
+            self.add_rows([{k: v for k, v in rows[n - 1].items() if k != DUPLICATE} for n in numbers], max(numbers) + 1, "行の複製")
+
+    def insert_copied(self):
+        """コピーした値を持つ行を、選んでいる行の前に加える。"""
+        lines, (r0, _, c0, _) = clipboard.fetch(), self.region()
+        if not lines or self.picked:
+            return
+        # 行全体を選んでいるときや、行全体を写したときは、最初の列から入れる
+        start = 0 if len(lines[0]) == self.columns() else c0
+        if start + len(lines[0]) > self.columns():
+            self.complain(f"貼り付ける範囲が、表の外に出ます。{len(lines[0])} 列を挿入しようとしています。")
+            return
+        rows = []
+        for line in lines:
+            row = {}
+            for cell, text in enumerate(line, start):
+                column, index = self.doc.cells[cell]
+                try:
+                    value = self.doc.parse(cell, text)
+                except ValueError as exc:
+                    self.complain(f"挿入していません。「{document.system(self.doc.table, column, 5)[0]}」の型に合わない値があります。{exc}。")
+                    return
+                if value is None:
+                    continue
+                if column.lost:
+                    self.complain(document.LOST)
+                    return
+                if index is None:
+                    row[column.name] = value
+                else:
+                    row.setdefault(column.name, [None] * column.length)[index] = value
+            rows.append(row)
+        self.add_rows(rows, self.doc.before(r0), "コピーした行の挿入")
 
     def delete_rows(self):
         rows = self.chosen_rows()
         if rows and self.perform(self.doc.rows_op("DeleteRows", rows), "行の削除"):
             self.select(rows[0], self.current[1])
 
+    def switchable(self, rows):
+        """有効か無効かを変えられる行。ラベルの行と、キーを直すまで有効にできない行を除く。"""
+        return [row for row in rows if self.heading(row) is None and self.doc.order[row] not in self.doc.repeated]
+
     def switch(self, rows, enabled):
-        rows = [row for row in rows if self.doc.enabled(row) != enabled]
+        repeated = [row for row in rows if self.doc.order[row] in self.doc.repeated]
+        if repeated and len(repeated) == len(rows):
+            self.complain(document.REPEATED, repeated[0], 0)
+        rows = [row for row in self.switchable(rows) if self.doc.enabled(row) != enabled]
         if rows:
             self.perform(self.doc.rows_op("EnableRows" if enabled else "DisableRows", rows), "有効にする" if enabled else "無効にする")
 
@@ -353,10 +631,9 @@ class Grid(Sheet):
         """選んでいる行を、place の行の前へ移す。"""
         if rows[0] <= place <= rows[-1] + 1:
             return
-        before = self.doc.number(place) if place < len(self.doc.order) else len(self.doc.table.rows) + 1
-        if self.perform(self.doc.rows_op("MoveRows", rows, before=before), "行の移動"):
-            first = place - (len(rows) if place > rows[0] else 0)
-            self.select_range((first, 0), (first + len(rows) - 1, self.columns() - 1))
+        before, numbers = self.doc.before(place), self.doc.whole_rows(rows)
+        if self.perform([dict(op="MoveRows", table=self.doc.name, rows=numbers, before=before)], "行の移動"):
+            self.show_rows(before - sum(n < before for n in numbers), len(numbers))
 
     # ---- マウス
 
@@ -364,7 +641,7 @@ class Grid(Sheet):
         """列の境目の上なら、その列。"""
         if y < self.top and x > SIDE and self.columns():
             for column in (self.column_at(x - 4), self.column_at(x + 4)):
-                if abs(self.x(column + 1) - x) <= 3:
+                if abs(self.right(column) - x) <= 3:
                     return column
         return None
 
@@ -384,7 +661,9 @@ class Grid(Sheet):
             self.press_head(x, y, extend, outside)
         elif y >= self.y(self.rows()):
             pass
-        elif x < NUMBER:
+        elif x < FOLD and self.heading(self.row_at(y)) is not None:
+            self.fold_label(self.row_at(y))
+        elif x < NUMBER or x < SIDE and self.heading(self.row_at(y)) is not None:
             self.press_number(self.row_at(y), extend)
         elif x < SIDE:
             row, rows = self.row_at(y), self.chosen_rows()
@@ -402,7 +681,7 @@ class Grid(Sheet):
         row, column = self.row_at(y), self.column_at(x)
         if y < self.top:
             if SIDE <= x < self.x(self.columns()):
-                self.pick(self.shown[min(y // SYSTEM, len(self.shown) - 1)], self.span(column)[0])
+                self.pick(self.shown[min(y // self.system_height, len(self.shown) - 1)], self.span(column)[0])
             return
         self.picked = None
         r0, r1, c0, c1 = self.region()
@@ -414,7 +693,7 @@ class Grid(Sheet):
             self.select(row, column)
 
     def press_head(self, x, y, extend, outside):
-        item = self.shown[min(y // SYSTEM, len(self.shown) - 1)]
+        item = self.shown[min(y // self.system_height, len(self.shown) - 1)]
         if x < SIDE:
             if item == 5:
                 self.fold()
@@ -445,8 +724,15 @@ class Grid(Sheet):
         self.start_drag("rows")
 
     def press_cell(self, row, column, x, y, extend):
+        if self.heading(row) is not None:
+            # ラベルは、選んでいなくても、1 回のクリックで入力を始める
+            self.again = not extend
+            self.select(row, column, extend)
+            self.start_drag("cells")
+            return
         record, cell = self.record(row, column)
         same = (row, column) == self.current and self.picked is None
+        self.again = same and self.extent == self.current and not extend and self.direct(cell)
         if same and not extend and (arrow := self.arrow()) and arrow.contains(x, y):
             self.drop_down()
             return
@@ -470,7 +756,8 @@ class Grid(Sheet):
         elif self.drag[0] == "move":
             _, rows, start = self.drag
             if self.row_at(y) != start or self.drop is not None:
-                self.drop = min(len(self.doc.order), max(0, (y - self.top + ROW // 2) // ROW + self.verticalScrollBar().value()))
+                row = self.row_at(y)
+                self.drop = min(len(self.doc.order), row + (y - self.y(row) >= self.row_height // 2))
                 self.viewport().update()
         else:
             self.dragged(x, y)
@@ -500,10 +787,10 @@ class Grid(Sheet):
             self.sizes[self.doc.label(border)] = self.suitable(border)
             self.resize_columns()
         elif self.body().contains(x, y) and y < self.y(self.rows()) and x < self.x(self.columns()):
-            if self.doc.cells[self.current[1]][0].type != "bool":
+            if not self.editor.active and (self.heading(self.current[0]) is not None or self.doc.cells[self.current[1]][0].type != "bool"):
                 self.edit()
         elif y < self.top and SIDE <= x < self.x(self.columns()) and not self.mark_box(self.column_at(x)).contains(x, y):
-            self.pick(self.shown[min(y // SYSTEM, len(self.shown) - 1)], self.span(self.column_at(x))[0])
+            self.pick(self.shown[min(y // self.system_height, len(self.shown) - 1)], self.span(self.column_at(x))[0])
             self.ask_system()
         else:
             self.mousePressEvent(event)
@@ -520,11 +807,19 @@ class Grid(Sheet):
             return ""
         if x < SIDE:
             if y < self.top:
-                fold = "ここをクリックすると、システム行をたたむか、開きます" if y >= self.top - SYSTEM - 1 else ""
+                fold = "ここをクリックすると、システム行をたたむか、開きます" if y >= self.top - self.system_height - 1 else ""
                 return "\n".join(filter(None, (HEADS[self.item_at(y)], fold)))
+            row = self.row_at(y)
+            if self.heading(row) is not None:
+                return "ここをクリックすると、次のラベルまでの行をたたむか、開きます" if x < FOLD else f"{self.row_label(row)}。次のラベルまでに、有効な行が {self.doc.amount(row)} 行あります"
+            if x >= NUMBER and row < len(self.doc.order) and self.doc.order[row] in self.doc.repeated:
+                return document.REPEATED
             return "有効なレコードだけを出力します" if x >= NUMBER else "選んだ行をドラッグすると、順番を変えます" if not self.doc.viewing else ""
         column = self.column_at(x)
         if y >= self.top:
+            if (label := self.heading(self.row_at(y))) is not None:
+                wide = QFontMetrics(self.heavy).horizontalAdvance(label.split("\n")[0]) > self.rect(self.row_at(y), 0).width() - 12
+                return label[:1000] if wide or "\n" in label else ""
             return self.describe_value(self.row_at(y), column)
         info, index = self.doc.cells[column]
         item = self.item_at(y)
@@ -534,15 +829,17 @@ class Grid(Sheet):
 
     def item_at(self, y):
         """その高さに示している、システム行の番号。"""
-        return self.shown[min(y // SYSTEM, len(self.shown) - 1)]
+        return self.shown[min(y // self.system_height, len(self.shown) - 1)]
 
     def spot(self, x, y):
         if not self.doc.cells or y >= self.y(self.rows()) or x >= self.x(self.columns()):
             return QRect()
         if x < SIDE:
             if y < self.top:
-                return QRect(0, min(y // SYSTEM, len(self.shown) - 1) * SYSTEM, SIDE, SYSTEM)
-            return QRect(NUMBER, self.y(self.row_at(y)), CHECK, ROW) if x >= NUMBER else QRect(0, self.y(self.row_at(y)), NUMBER, ROW)
+                return QRect(0, min(y // self.system_height, len(self.shown) - 1) * self.system_height, SIDE, self.system_height)
+            if self.heading(self.row_at(y)) is not None:
+                return QRect(0, self.y(self.row_at(y)), FOLD, self.row_height) if x < FOLD else QRect(FOLD, self.y(self.row_at(y)), SIDE - FOLD, self.row_height)
+            return QRect(NUMBER, self.y(self.row_at(y)), CHECK, self.row_height) if x >= NUMBER else QRect(0, self.y(self.row_at(y)), NUMBER, self.row_height)
         column = self.column_at(x)
         if y >= self.top:
             return self.rect(self.row_at(y), column)

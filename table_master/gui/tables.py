@@ -8,7 +8,7 @@ from ..core.tables import NAME
 from .forms import TypeForm, combo, targets, titled
 from .panels import buttons
 from .system import NAMES, Memo, difference
-from .tips import Dialog
+from .tips import about, Dialog
 
 IDS = "ID は、英字で始まる半角英数字と _ の 64 文字以内にしてください"
 MULTIPLE, CONSTANTS, SINGLE, SHARING = "複数の行", "列挙子（定数として出力）", "1 行だけ", "ほかのテーブルと同じ定義"
@@ -188,12 +188,12 @@ class TableSettings(Form):
         others = [t for t in self.catalog.tables.values() if t.name != table.name and "definition" not in t.data and self.catalog.usable(t.name)]
         self.source = combo([("共有しない", None), *((titled(t), t.name) for t in sorted(others, key=lambda t: t.name.lower()))], data.get("definition"),
                             "選ぶと、このテーブルのカラムとキーを捨てて、共有元に従います")
-        self.mode = combo([("複数の行", None), ("1 行だけ", "single")], "single" if table.single else None,
-                          "1 行だけのテーブルは、設定値などを縦に並べて編集します")
+        self.mode = combo([("複数の行", None), ("1 行だけ", "single")], "single" if table.single else None)
+        about(self.mode, "1 行だけのテーブルは、設定値などを縦に並べて編集します")
         constants = table.constants or {}
         columns = lambda kinds: [(c.name, c.name) for c in table.columns if c.type in kinds and table.unique_alone(c.name)]
-        self.constant = combo([("しない", None), *columns(("string",))], constants.get("name"),
-                              "列挙子として使うテーブルで、定数の名前のカラムを選びます。文字列の、重複不可のキーに限ります")
+        self.constant = combo([("しない", None), *columns(("string",))], constants.get("name"))
+        about(self.constant, "列挙子として使うテーブルで、定数の名前のカラムを選びます。文字列の、重複不可のキーに限ります")
         self.value = combo(columns(tuple(types.INTEGERS)), constants.get("value"), "定数の値のカラム。整数の、重複不可のキーに限ります")
         for text, widget in (("ID", self.name), ("表示名", self.shown), ("説明", self.memo), ("グループ", self.folder),
                              ("非推奨の文言", self.obsolete), ("出力先", self.target), ("定義の共有元", self.source), ("行数", self.mode),
@@ -201,14 +201,25 @@ class TableSettings(Form):
             self.form.addRow(text, widget)
         self.source.currentIndexChanged.connect(self.sync)
         self.constant.currentIndexChanged.connect(self.sync)
+        self.mode.currentIndexChanged.connect(self.sync)
         self.sync()
 
     def sync(self):
         # 共有している間の行数と定数は、共有元で決まる
-        own = self.source.currentData() is None and "definition" not in self.table.data
-        for widget in (self.mode, self.constant):
-            widget.setEnabled(own)
-        self.value.setEnabled(own and self.constant.currentData() is not None)
+        own = self.own()
+        enum = self.constant.currentData() is not None
+        # 定数の名前と値にはキーが必要で、1 行だけのテーブルはキーを持てないため、同時には選ばせない
+        single = self.mode.currentData() is not None and not enum
+        shared = "" if own else "定義の共有元の設定に従います"
+        for widget, blocked, reason in ((self.mode, enum, "「定数として出力」を「しない」にすると選べます"),
+                                        (self.constant, single, "「行数」を「複数の行」にすると選べます")):
+            widget.setEnabled(own and not blocked)
+            widget.setToolTip(shared or (reason if blocked else ""))
+        self.value.setEnabled(own and enum)
+
+    def own(self):
+        """行数と定数を、このテーブルで決めるか。"""
+        return self.source.currentData() is None and "definition" not in self.table.data
 
     def problem(self):
         if self.value.isEnabled() and self.value.currentData() is None:
@@ -223,7 +234,7 @@ class TableSettings(Form):
         now = table.data | dict(target=table.target, rowMode="single" if table.single else None)
         values = dict(name=self.shown.text().strip() or None, memo=self.memo.toPlainText().strip() or None,
                       obsolete=self.obsolete.text().strip() or None, target=self.target.currentData(), definition=self.source.currentData())
-        if self.mode.isEnabled():
+        if self.own():
             constant = self.constant.currentData()
             values |= dict(rowMode=self.mode.currentData(), constants=constant and dict(name=constant, value=self.value.currentData()))
         values = difference(now, values)

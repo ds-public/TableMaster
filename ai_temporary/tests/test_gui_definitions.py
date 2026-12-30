@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest
 from conftest import ROOT, Sandbox, table
 from table_master.adapters import view
 from table_master.application.operations import OPERATIONS
+from table_master.gui.tips import message
 from table_master.gui import tables
 from table_master.gui.forms import ENUM, REFERENCE
 from table_master.gui.single import Single
@@ -113,13 +114,16 @@ def test_every_operation_has_a_counterpart(drive, sandbox, tmp_path):
     d.sheet.select(0, 0)
     d.type("901")  # ChangeKey にあたる、キーの変更
     d.key(K.Key_Return)
-    d.do("disable")
-    d.do("enable")
+    d.do("enabled")
+    d.do("enabled")
     d.sheet.move_rows(range(0, 1), 2)
     d.sheet.doc.sort = (0, True)
     w.rearrange()
     w.fix_order()
     d.do("delete_rows")
+    d.do("insert_label")
+    d.compose("区切り")
+    d.key(K.Key_Return)
     dialog(d, "copy_table", lambda f: f.name.setText("Copy"))
     dialog(d, "set_table", lambda f: (f.name.setText("Goods"), f.folder.setCurrentText("Shop"), f.shown.setText("商品")))
     assert w.tab.name == "Goods" and w.session.catalog.tables["Goods"].file == "Tables/Shop/Goods.json"
@@ -209,7 +213,7 @@ def test_system_cells_by_keyboard(drive, small):
     before = json.dumps(d.values())
     for key in (K.Key_Delete, K.Key_Space, K.Key_A):
         d.key(key)
-    for action in ("paste", "cut", "fill_down", "insert_rows", "delete_rows", "disable"):
+    for action in ("paste", "cut", "fill_down", "insert_rows", "delete_rows", "enabled"):
         d.do(action)
     assert json.dumps(d.values()) == before and s.picked == (5, 0) and not s.editor.active
     d.key(K.Key_Up, times=9)
@@ -561,6 +565,37 @@ def test_wrong_names_stay_in_the_dialog(drive, sandbox):
     assert d.window.tab.name == "Ok"
     dialog(d, "set_table", lambda f: (choose(f.mode, "single"), f.finish(), f.reject()) and None or setattr(f, "finish", lambda: None))
     assert not d.window.session.catalog.tables["Ok"].single
+
+
+def test_enum_and_single_row_are_exclusive(drive, sandbox):
+    d = drive(sandbox)
+    d.open("ItemCategory")
+    states = []
+
+    def change(f):
+        state = lambda: states.append((f.mode.isEnabled(), f.constant.isEnabled(), f.value.isEnabled()))
+        state()
+        assert "定数として出力" in message(f.mode)
+        name = f.constant.currentData()
+        choose(f.constant, None)
+        state()
+        choose(f.mode, "single")
+        state()
+        assert "行数" in message(f.constant)
+        choose(f.mode, None)
+        choose(f.constant, name)
+        state()
+        f.shown.setText("種別")
+    before = d.window.session.catalog.tables["ItemCategory"].data
+    dialog(d, "set_table", change)
+    assert states == [(False, True, True), (True, True, False), (True, False, False), (False, True, True)]
+    # 選べない項目の設定も失わない
+    assert d.window.session.catalog.tables["ItemCategory"].data == before | dict(name="種別")
+    dialog(d, "set_table", lambda f: choose(f.constant, None))
+    assert not d.window.session.catalog.tables["ItemCategory"].constants
+    d.open("InitialMoney")
+    dialog(d, "set_table", lambda f: states.append((f.mode.isEnabled(), f.constant.isEnabled())))
+    assert states[-1] == (True, False) and d.window.session.catalog.tables["InitialMoney"].single
 
 
 def test_renamed_table_keeps_its_tab(drive, sandbox):

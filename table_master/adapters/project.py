@@ -247,7 +247,8 @@ class Project:
         # 正式な書式では、1 レコードを 1 行に書く。文字列の中の " は \" と書くため、項目の名前と取り違えない
         total = body.count(b"\n\t\t{")
         if total and body.count(b"\n") == total + 3:
-            return total - body.count(b'"#disabled": true')
+            # 出力に含めない行の印は、必ず行の先頭に書く
+            return total - body.count(b'\n\t\t{ "#')
         return sum(map(records.enabled, json_io.parse(raw).get("rows", ())))
 
     def raw_rows(self, table):

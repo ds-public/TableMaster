@@ -70,7 +70,7 @@ def test_add_set_and_delete_a_group(drive, sandbox):  # noqa: F811
     d = drive(sandbox)
     tree = d.window.tree
     assert list(menu(d, None)) == ["テーブルを追加…", "グループを追加…"]
-    assert list(menu(d, tree.find(group="Enums"))) == ["テーブルを追加…", "グループを追加…", "名前を変更", "グループの設定…", "グループを削除"]
+    assert list(menu(d, tree.find(group="Enums"))) == ["名前を変更", "グループの設定…", "グループを追加…", "グループを削除", "テーブルを追加…"]
     assert {"テーブルを削除", "テーブルを追加…", "グループを追加…"} <= menu(d, tree.find("Item")).keys() and "グループを削除" not in menu(d, tree.find("Item"))
     form = do(d, None, "グループを追加…", lambda f: (f.name.setText("a:b"), f.finish(), f.name.setText("Player"), f.shown.setText("プレイヤー"),
                                                 f.memo.setPlainText("持ち物と\n初期値")))
@@ -170,7 +170,7 @@ def test_rename_in_the_list(drive, sandbox):  # noqa: F811
     d = drive(sandbox)
     tree, find = d.window.tree, d.window.tree.find
     tree.waiting.setInterval(60)
-    assert find("Item").text(0).startswith("アイテム (2)") and find("Item").toolTip(0) == "ID: Item\n道具と装備の基本情報"
+    assert find("Item").text(0).startswith("アイテム (2)") and find("Item").toolTip(0) == "ID: Item\n道具と装備の基本情報\n複数の行を持つテーブル"
     # 初めのクリックは開くだけで、もう一度のクリックで書き換えを始める
     click(d, find("Item"))
     assert d.window.tab.name == "Item" and not editor(d)
@@ -239,7 +239,7 @@ def test_counts(drive, sandbox):  # noqa: F811
     d.open("Item")
     d.sheet.select(0, 0)
     d.answers = [0]
-    d.do("disable")
+    d.do("enabled")
     assert text("Item") == f"アイテム ({expected['Item'] - 1})"
     d.do("undo")
     assert text("Item") == f"アイテム ({expected['Item']})"
@@ -326,3 +326,12 @@ def test_titles(drive, sandbox):  # noqa: F811
         each.show()
         assert all(w.toolTip() for w in (each.name, each.shown, each.memo))
         each.close()
+
+
+def test_order_of_the_context_menu(drive, sandbox):  # noqa: F811
+    d = drive(sandbox)
+    tree = d.window.tree
+    texts = lambda item: [a.text().removesuffix("…") for a in d.window.tree_menu(item).actions()]
+    assert texts(tree.find("Item")) == ["開く", "名前を変更", "テーブルの設定", "テーブルを追加", "テーブルを複製", "テーブルを削除", "", "参照元を表示する", "", "グループを追加"]
+    assert texts(tree.find(group="Enums")) == ["名前を変更", "グループの設定", "グループを追加", "グループを削除", "", "テーブルを追加"]
+    assert texts(None) == ["テーブルを追加", "", "グループを追加"]

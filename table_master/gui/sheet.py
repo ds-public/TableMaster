@@ -16,7 +16,7 @@ MOVES = {Key.Key_Left: (0, -1), Key.Key_Right: (0, 1), Key.Key_Up: (-1, 0), Key.
 CONTROL, SHIFT, ALT = (getattr(Qt.KeyboardModifier, f"{n}Modifier") for n in ("Control", "Shift", "Alt"))
 STEPS = {Key.Key_Up: -1, Key.Key_Down: 1, Key.Key_PageUp: -LINES, Key.Key_PageDown: LINES}
 LEFT, RIGHT, MIDDLE = (getattr(Qt.AlignmentFlag, f"Align{n}") for n in ("Left", "Right", "VCenter"))
-ROW = 20
+ROW, SYSTEM = 20, 16  # データの行とシステム行の、100% のときの高さ
 EDITOR_LINES = 8
 
 
@@ -94,6 +94,18 @@ class Editor(QPlainTextEdit):
             return True
         return super().event(event)
 
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        # メニューを閉じたときや、窓を切り替えたときは含めない
+        if event.reason() in (Qt.FocusReason.MouseFocusReason, Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
+            self.sheet.entered.emit()
+
+    def wheelEvent(self, event):
+        if event.modifiers() & CONTROL:
+            self.sheet.wheelEvent(event)
+        else:
+            super().wheelEvent(event)
+
     def inputMethodEvent(self, event):
         if not self.active and (event.preeditString() or event.commitString()):
             if not self.sheet.ready():
@@ -133,6 +145,10 @@ class Sheet(QAbstractScrollArea):
     """行と列は、見えている位置で表す。at が、レコードの位置とセルの列に直す。"""
 
     moved = Signal()
+    entered = Signal()  # マウスか Tab で、表を操作し始めた
+    scale_asked = Signal(int)  # Ctrl とホイールで求めた、行の縦幅の段階の増減
+    # 行の縦幅の倍率（%）と、それで決まる高さ。すべての表に共通
+    scale, row_height, system_height = 100, ROW, SYSTEM
     system_asked = Signal(int, int, QRect)  # 編集するシステム行の番号と、カラムの最初の列と、セルの位置
 
     def __init__(self, doc, perform):
@@ -144,8 +160,9 @@ class Sheet(QAbstractScrollArea):
         self.returning = None  # Tab で移り始めた列
         self.picked = None  # 選んでいるシステム行のセル（行、カラムの最初の列）
         self.drag = None
+        self.again = False  # 選んであるセルを押し、離したら入力を始めるか
         self.pointed = None  # 最後に TIPS を出した説明と範囲
-        self.wheel = 0
+        self.wheel = self.turn = 0
         self.top = self.left = 0
         self.viewport().setMouseTracking(True)
         self.setFrameShape(QAbstractScrollArea.Shape.NoFrame)
@@ -156,6 +173,8 @@ class Sheet(QAbstractScrollArea):
         self.bold.setPixelSize(11)
         self.bold.setBold(True)
         self.normal.setPixelSize(12)
+        self.heavy = QFont(self.normal)
+        self.heavy.setBold(True)
         self.editor = Editor(self)
         self.setFocusProxy(self.editor)
         self.choices = Choices(self)
@@ -163,10 +182,24 @@ class Sheet(QAbstractScrollArea):
         self.puller.timeout.connect(self.pull)
         self.paint_editor()
 
+    @staticmethod
+    def set_scale(percent):
+        """行の縦幅を変える。開いている表には、rescale で反映する。"""
+        Sheet.scale = percent
+        Sheet.row_height, Sheet.system_height = ((size * percent + 50) // 100 for size in (ROW, SYSTEM))
+
+    def rescale(self):
+        self.paint_editor()
+        self.apply()
+        if self.editor.active:
+            self.reveal()
+
     def paint_editor(self):
         self.editor.setFont(self.normal)
         self.editor.setStyleSheet(f"QPlainTextEdit {{ background:{theme.code('field')}; color:{theme.code('text')};"
-                                  f" border:2px solid {theme.code('accent')}; border-radius:0; padding:0; font-size:12px; }}")
+                                  f" border:2px solid {theme.code('accent')}; border-radius:0;"
+                                  # 行を高くしても、入力中の文字を、示しているときと同じ高さに置く
+                                  f" padding:{(self.row_height - ROW) // 2}px 0; font-size:12px; }}")
         self.choices.recolor()
 
     # ---- 見え方が決めること
@@ -201,6 +234,18 @@ class Sheet(QAbstractScrollArea):
         size = self.viewport().size()
         return QRect(self.left, self.top, size.width() - self.left, size.height() - self.top)
 
+    def pane(self, row, column):
+        """セルが見える範囲。"""
+        return self.body()
+
+    def line(self, row):
+        """縦のスクロール量で表した、行の位置。スクロールで動かない行なら None。"""
+        return row
+
+    def holds_column(self, column):
+        """スクロールで動かない列か。"""
+        return False
+
     def ranges(self):
         raise NotImplementedError
 
@@ -219,16 +264,27 @@ class Sheet(QAbstractScrollArea):
         order = self.doc.order
         return (self.doc.table.rows[order[place]] if place < len(order) else {}), cell
 
+    def heading(self, row):
+        """ラベルの行なら、その文字。"""
+        return None
+
+    def set_heading(self, row, text):
+        raise NotImplementedError
+
     def text(self, row, column):
+        """入力欄に示す文字。"""
+        label = self.heading(row)
+        if label is not None:
+            return label
         return self.doc.text(*self.record(row, column)) if self.doc.cells else ""
 
     def writable(self):
         return bool(self.doc.cells) and self.picked is None
 
     def ready(self):
-        """入力を始められるか。型が不明なカラムでは、理由を示す。"""
-        if self.writable() and self.doc.cells[self.at(*self.current)[1]][0].lost:
-            self.complain(document.LOST)
+        """入力を始められるか。入力できないセルでは、理由を示す。"""
+        if self.writable() and self.heading(self.current[0]) is None and (reason := self.doc.locked(*self.at(*self.current))):
+            self.complain(reason)
             return False
         return self.writable()
 
@@ -250,7 +306,8 @@ class Sheet(QAbstractScrollArea):
 
     def arrow(self):
         """選んでいる参照のセルの、候補を開く印の位置。参照でなければ None。"""
-        if not self.writable() or not self.rows() or not self.doc.cells[self.at(*self.current)[1]][0].reference:
+        if not self.writable() or not self.rows() or not self.doc.cells[self.at(*self.current)[1]][0].reference \
+                or self.heading(self.current[0]) is not None or self.doc.locked(*self.at(*self.current)):
             return None
         box = self.rect(*self.current)
         return QRect(box.right() - 15, box.top() + 2, 14, box.height() - 5)
@@ -330,15 +387,17 @@ class Sheet(QAbstractScrollArea):
         row, column = place or self.current
         if not self.rows() or not self.columns():
             return
-        box, body = self.rect(row, column), self.body()
+        box, body, line = self.rect(row, column), self.pane(row, column), self.line(row)
         bar = self.verticalScrollBar()
-        page = max(1, body.height() // ROW)
-        if row < bar.value():
-            bar.setValue(row)
-        elif row >= bar.value() + page:
-            bar.setValue(row - page + 1)
+        page = max(1, body.height() // self.row_height)
+        if line is not None and line < bar.value():
+            bar.setValue(line)
+        elif line is not None and line >= bar.value() + page:
+            bar.setValue(line - page + 1)
         bar = self.horizontalScrollBar()
-        if box.left() < body.left() or box.width() > body.width():
+        if self.holds_column(column) or self.heading(row) is not None:
+            pass
+        elif box.left() < body.left() or box.width() > body.width():
             bar.setValue(bar.value() + box.left() - body.left())
         elif box.right() > body.right():
             bar.setValue(bar.value() + box.right() - body.right())
@@ -357,7 +416,7 @@ class Sheet(QAbstractScrollArea):
         if not self.rows() or not self.columns():
             editor.move(-5000, -5000)
             return
-        box, body = self.rect(*self.current).adjusted(-1, -1, 0, 0), self.body()
+        box, body = self.rect(*self.current).adjusted(-1, -1, 0, 0), self.pane(*self.current)
         if editor.active:
             # 長い文字と改行は、セルの外へ広げて示す
             metrics, lines = QFontMetrics(self.normal), editor.text().split("\n")
@@ -374,7 +433,7 @@ class Sheet(QAbstractScrollArea):
 
     def jump(self, row, column, down, right):
         """Ctrl と矢印での移り先。値の続く範囲の端か、次に値のある位置とする。"""
-        filled = lambda r, c: self.text(r, c) != ""
+        filled = lambda r, c: self.heading(r) is None and self.text(r, c) != ""
         inside = lambda r, c: 0 <= r < self.rows() and 0 <= c < self.columns()
         if not inside(row + down, column + right):
             return row, column
@@ -390,7 +449,7 @@ class Sheet(QAbstractScrollArea):
     def navigate(self, key, held):
         control, shift = bool(held & CONTROL), bool(held & SHIFT)
         row, column = self.extent if shift else self.current
-        page = max(1, self.body().height() // ROW)
+        page = self.verticalScrollBar().pageStep()
         if held & ALT:
             return False
         if key in MOVES:
@@ -433,7 +492,7 @@ class Sheet(QAbstractScrollArea):
     def suggest(self, every=False):
         """入力中の文字に合う候補を示す。入力を変えていない間は、すべて示して、今の値を選んでおく。"""
         editor, cell = self.editor, self.at(*self.current)[1]
-        if not self.doc.cells[cell][0].reference:
+        if self.heading(self.current[0]) is not None or not self.doc.cells[cell][0].reference:
             return
         try:
             items = self.doc.candidates(cell)
@@ -449,7 +508,7 @@ class Sheet(QAbstractScrollArea):
 
     def toggle(self):
         """選んでいるのが bool のセルなら、値を切り替える。"""
-        if not self.writable():
+        if not self.writable() or self.heading(self.current[0]) is not None:
             return False
         row, cell = self.record(*self.current)
         if self.doc.cells[cell][0].type != "bool":
@@ -459,21 +518,22 @@ class Sheet(QAbstractScrollArea):
         return True
 
     def places(self):
-        """選んでいる範囲のセル。範囲が 2 つ以上のときは、まだない行を除く。"""
+        """選んでいる範囲のセル。ラベルの行は除く。範囲が 2 つ以上のときは、まだない行と、入力できないセルも除く。"""
         if not self.writable():
             return []
         r0, r1, c0, c1 = self.region()
         wide = (r0, c0) != (r1, c1)
         return [(r, c) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)
-                if not wide or self.doc.table.single or self.at(r, c)[0] < len(self.doc.order)]
+                if self.heading(r) is None and (not wide or self.doc.table.single or self.at(r, c)[0] < len(self.doc.order)
+                                                and self.doc.locked(*self.at(r, c)) != document.REPEATED)]
 
     def write(self, values, label):
         """{（行、列）: 値} を書き込む。"""
         lines = {}
         for (row, column), value in values.items():
             place, cell = self.at(row, column)
-            if self.doc.cells[cell][0].lost:
-                self.complain(document.LOST, min(row, self.rows() - 1), column)
+            if reason := self.doc.locked(place, cell):
+                self.complain(reason, min(row, self.rows() - 1), column)
                 return False
             lines.setdefault(place, {})[cell] = value
         return self.perform(self.doc.put(lines), label) if lines else False
@@ -492,6 +552,11 @@ class Sheet(QAbstractScrollArea):
         text, chosen, cell = editor.text(), self.choices.chosen, self.at(*self.current)[1]
         if text == editor.initial and not chosen:
             editor.idle()
+            return True
+        if self.heading(self.current[0]) is not None:
+            place = self.current[0]
+            editor.idle()
+            self.set_heading(place, text)
             return True
         try:
             value = chosen[0] if chosen else self.doc.parse(cell, text)
@@ -545,9 +610,15 @@ class Sheet(QAbstractScrollArea):
             r1 = min(r1, len(self.doc.order) - 1)
         if not self.writable() or r1 < r0:
             return False
-        exact = [[self.text(r, c) for c in range(c0, c1 + 1)] for r in range(r0, r1 + 1)]
+        # ラベルの行は、値の並びを崩さないように除く。ラベルだけを選んでいれば、その文字を写す
+        rows = [r for r in range(r0, r1 + 1) if self.heading(r) is None]
+        if not rows:
+            lines = [[self.heading(r)] for r in range(r0, r1 + 1)]
+            clipboard.store(lines, lines)
+            return True
+        exact = [[self.text(r, c) for c in range(c0, c1 + 1)] for r in rows]
         kinds = lambda r, c: self.doc.cells[self.at(r, c)[1]][0].type
-        plain = [[text.upper() if kinds(r0 + n, c0 + m) == "bool" else "" if text == '""' and kinds(r0 + n, c0 + m) == "string" else text
+        plain = [[text.upper() if kinds(rows[n], c0 + m) == "bool" else "" if text == '""' and kinds(rows[n], c0 + m) == "string" else text
                   for m, text in enumerate(line)] for n, line in enumerate(exact)]
         clipboard.store(plain, exact)
         return True
@@ -557,6 +628,10 @@ class Sheet(QAbstractScrollArea):
             self.clear("切り取り")
 
     def clear(self, label="値の削除"):
+        r0, r1, _, _ = self.region()
+        if r0 == r1 and self.writable() and self.heading(r0) is not None:
+            self.set_heading(r0, "")
+            return
         self.write(dict.fromkeys(self.places()), label)
 
     def paste(self):
@@ -565,21 +640,30 @@ class Sheet(QAbstractScrollArea):
             return
         r0, r1, c0, c1 = self.region()
         height, width = len(lines), len(lines[0])
+        if r0 == r1 and self.heading(r0) is not None:
+            if (height, width) == (1, 1):
+                self.set_heading(r0, lines[0][0])
+            else:
+                self.complain("ラベルの行には、1 つの文字だけを貼り付けられます。")
+            return
         # 選んだ範囲が、コピーした範囲の整数倍なら、繰り返して埋める
-        tall, wide = r1 - r0 + 1, c1 - c0 + 1
+        # ラベルの行は飛ばす
+        targets = [r for r in range(r0, max(r1 + 1, self.rows())) if self.heading(r) is None]
+        tall, wide = sum(r <= r1 for r in targets), c1 - c0 + 1
         if tall % height == 0 and wide % width == 0:
             if not self.doc.table.single:
-                tall = max(height, min(tall, len(self.doc.order) - r0))
+                tall = max(height, min(tall, sum(r < len(self.doc.order) for r in targets)))
         else:
             tall, wide = height, width
         limit = self.rows() if self.doc.table.single else None
         if c0 + wide > self.columns() or limit is not None and r0 + tall > limit:
             self.complain(f"貼り付ける範囲が、表の外に出ます。{tall} 行 × {wide} 列を貼り付けようとしています。", r0, c0)
             return
+        targets += range(targets[-1] + 1, targets[-1] + 1 + tall)
         values, wrong = {}, []
         for r in range(tall):
             for c in range(wide):
-                place = r0 + r, c0 + c
+                place = targets[r], c0 + c
                 try:
                     values[place] = self.doc.parse(self.at(*place)[1], lines[r % height][c % width])
                 except ValueError as exc:
@@ -593,13 +677,13 @@ class Sheet(QAbstractScrollArea):
                           min(row, self.rows() - 1), column)
             return
         if self.write(values, "貼り付け"):
-            self.select_range((r0, c0), (r0 + tall - 1, c0 + wide - 1))
+            self.select_range((r0, c0), (targets[tall - 1], c0 + wide - 1))
 
     def fill_down(self):
         """範囲の最初の行の値を、下の行へ写す。1 行だけなら、上の行から写す。"""
         r0, r1, c0, c1 = self.region()
         first = r0 if r1 > r0 else r0 - 1
-        if first < 0 or self.picked or self.doc.table.single:
+        if first < 0 or self.picked or self.doc.table.single or self.heading(first) is not None:
             return
         values = {c: self.doc.value(*self.record(first, c)) for c in range(c0, c1 + 1)}
         self.write({(r, c): values[c] for r, c in self.places() if r > first}, "下へコピー")
@@ -634,13 +718,29 @@ class Sheet(QAbstractScrollArea):
         self.drag = kind
         self.puller.start()
 
+    def direct(self, cell):
+        """文字で入力するセルか。真偽値はクリックで切り替え、参照は候補から選ぶ。"""
+        column = self.doc.cells[cell][0]
+        return column.type != "bool" and not column.reference
+
     def mouseReleaseEvent(self, event):
+        again, self.again = self.again, False
         self.drag = None
         self.puller.stop()
         self.place_editor()
+        # 押したまま範囲を選んだ場合は、入力を始めない
+        if again and event.button() == Qt.MouseButton.LeftButton and self.extent == self.current and not self.editor.active:
+            self.edit()
 
     def wheelEvent(self, event):
         delta, pixels = event.angleDelta(), event.pixelDelta()
+        if event.modifiers() & CONTROL:
+            self.turn += delta.y()
+            steps = int(self.turn / 120)
+            self.turn -= steps * 120
+            if steps:
+                self.scale_asked.emit(steps)
+            return
         if event.modifiers() & SHIFT or abs(delta.x()) > abs(delta.y()):
             bar = self.horizontalScrollBar()
             bar.setValue(bar.value() - (pixels.x() or delta.x() or delta.y()))
@@ -688,7 +788,9 @@ class Sheet(QAbstractScrollArea):
         if not self.rows() or not self.columns():
             return ""
         place, cell = self.at(row, column)
-        found = [("エラー: " if stops else "警告: ") + str(problem) for problem, stops in self.doc.problems(place, cell)]
+        locked = self.doc.locked(place, cell)
+        found = [locked] if locked else []
+        found += [("エラー: " if stops else "警告: ") + str(problem) for problem, stops in self.doc.problems(place, cell)]
         return "\n".join(filter(None, (*found, self.describe_text(row, column))))
 
     def describe_text(self, row, column):

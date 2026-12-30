@@ -9,6 +9,7 @@ import copy
 from ..adapters import json_io
 from ..adapters.project import encode_settings
 from ..core import groups, records, selection, types, validation
+from ..core.forms import DISABLED, DUPLICATE, LABEL, MARKS
 from ..core.problem import Problem, Problems
 from ..core.tables import Catalog
 
@@ -24,6 +25,7 @@ class Edit:
         self.files = self._files()  # 変更前からあるファイル
         self.usable = {name for name in project.catalog.tables if project.catalog.usable(name)}
         self.touched = {}  # テーブルの名前から、変えたレコードを得る辞書。識別子が使い回されないよう、実体も持つ
+        self.fresh = {}  # 加えたか、ユニークなキーを変えたレコード。値が重なったら、こちらを直すまで無効とする
         self.created = set()
         self.pending = {}  # 型が決まるまで読めないテーブルの、書かれたままのレコード
         self.shapes = {}  # 読み込んだレコードが従っている形。定義が不完全な間も覚えておく
@@ -140,7 +142,7 @@ class Edit:
             self.keep(row)
             new = {}
             for name, value in row.items():
-                if name == records.DISABLED or name in after and before.get(name) == after[name]:
+                if name in MARKS or name in after and before.get(name) == after[name]:
                     new[name] = value
                     continue
                 kind, length = after.get(name, (None, 0))
@@ -270,7 +272,7 @@ class Edit:
             raise Problem("INVALID_DEFINITION", f"{name} というテーブルのファイルが複数あるため、どれを消すか決められません。", table=name)
         count = None
         if table and self.catalog.usable(name):
-            count = len(self.table(name).rows)
+            count = len(records.data(self.table(name).rows))
             if name not in self.created:
                 self.removed += count
         self.confirm(f"{name} を削除します。" + (f"レコードは {count} 件あります。" if count else ""), table=name, **({"value": count} if count else {}))
@@ -282,7 +284,7 @@ class Edit:
         if not table.constants:
             return
         column = table.column[table.constants["value"]]
-        blank = [row for row in rows if records.effective(column, row) is None]
+        blank = [row for row in rows if LABEL not in row and records.effective(column, row) is None]
         if not blank:
             return
         used = [v for row in table.rows if (v := records.effective(column, row)) is not None]
@@ -301,7 +303,7 @@ class Edit:
         """項目の順番を、カラムの順に揃える。"""
         items = dict(row)
         row.clear()
-        for name in (records.DISABLED, *table.column):
+        for name in (*MARKS, *table.column):
             if name in items:
                 row[name] = items[name]
 
@@ -312,15 +314,21 @@ class Edit:
         """
         watched = {c.reference["column"] for _, c in self.catalog.referrers(table.name)}
         before, explicit, changed, disabled = {}, set(), [], []
+        unique = {name for key in table.keys if key.unique for name in key.columns}
         for row, values in updates:
             new = {k: v for k, v in values.items() if row.get(k) != v or type(row.get(k)) is not type(v)}
             self.refuse(table, new)
+            if LABEL in row and new.keys() != {LABEL} and new:
+                raise Problem("INVALID_VALUE", "ラベルの行には、値を書けません。", table=table.name)
             explicit.update((id(row), name) for name in values)
             if not new:
                 continue
-            if new.get(records.DISABLED):
+            if new.get(DISABLED):
                 disabled.append(row)
-            for name in watched & new.keys():
+            if not unique.isdisjoint(new):
+                self.fresh[id(row)] = row
+            # キーが重なっているレコードは、まだ参照されていないため、参照元を変えない
+            for name in watched & new.keys() if DUPLICATE not in row else ():
                 before.setdefault(name, []).append((row, records.effective(table.column[name], row)))
             self.keep(row)
             for name, value in new.items():
@@ -350,8 +358,9 @@ class Edit:
         """参照できなくなるレコードについて、参照元の件数を数えて、確認の対象に加える。値は変えない。"""
         for name in {c.reference["column"] for _, c in self.catalog.referrers(table.name)}:
             gone, column = {id(row) for row in rows}, table.column[name]
-            kept = {records.effective(column, row) for row in table.rows if id(row) not in gone and records.enabled(row)}
-            lost = {records.effective(column, row): None for row in rows}
+            # 重なっていたレコードは、残っていれば有効になる
+            kept = {records.effective(column, row) for row in table.rows if id(row) not in gone and DISABLED not in row}
+            lost = {records.effective(column, row): None for row in rows if DUPLICATE not in row}
             lost = {value: None for value in lost if value not in kept}
             if count := self._spread(table, name, lost, set()):
                 self.confirm(f"{table.name} の {len(rows)} 件を{title}と、参照元の {count} 件が参照切れになります。",
@@ -371,8 +380,9 @@ class Edit:
         gone = [row for n, row in enumerate(table.rows) if n in numbers]
         self.arrange_rows(table, [row for n, row in enumerate(table.rows) if n not in numbers])
         self.mark(table, *gone)
-        self.confirm(f"{table.name} の {len(gone)} 件を削除します。", table=table.name, value=len(gone))
-        self._orphans(table, gone, "削除する")
+        if gone := records.data(gone):
+            self.confirm(f"{table.name} の {len(gone)} 件を削除します。", table=table.name, value=len(gone))
+            self._orphans(table, gone, "削除する")
 
     def find(self, table, keys):
         """プライマリーキーの値の組から、行の番号を得る。"""
@@ -388,7 +398,7 @@ class Edit:
     def _follow(self, table, name, items, explicit):
         """参照されている値の変更を、参照元に波及させる。items は、レコードと、変更前の値の組。"""
         column, moved = table.column[name], {id(row) for row, _ in items}
-        kept = {records.effective(column, row) for row in table.rows if id(row) not in moved}
+        kept = {records.effective(column, row) for row in table.rows if id(row) not in moved and DUPLICATE not in row}
         mapping = {}
         for row, old in items:
             new = records.effective(column, row)
@@ -424,6 +434,37 @@ class Edit:
                 count += self._spread(other, column.name, used, explicit)
         return count
 
+    def settle(self, table):
+        """ユニークなキーの値が重なるレコードに印を付け、重ならなくなったレコードの印を外す。
+
+        この変更で加えたか、キーを変えた側に付ける。前からある重複は、どちらを直すべきか決められないため、印を付けない。
+        """
+        keys, rows = [key for key in table.keys if key.unique], records.data(table.rows)
+        marked = {id(row) for row in rows if DUPLICATE in row}
+        if not marked and not any(id(row) in self.fresh for row in rows):
+            return
+        wrong = set()
+        for key in keys:
+            groups_ = {}
+            for row in rows:
+                if (values := records.key_values(table, key, row)) is not None:
+                    groups_.setdefault(values, []).append(row)
+            for found in groups_.values():
+                if len(found) > 1:
+                    later = lambda row: (id(row) in self.fresh, id(row) in marked)
+                    owner = min(found, key=later)
+                    wrong |= {id(row) for row in found if row is not owner and any(later(row))}
+        for row in rows:
+            if (id(row) in wrong) == (id(row) in marked):
+                continue
+            self.keep(row)
+            if id(row) in wrong:
+                row[DUPLICATE] = True
+                self.arrange(table, row)
+            else:
+                del row[DUPLICATE]
+            self.mark(table, row)
+
     # ---- 結果
 
     def _rekeyed(self, name, column):
@@ -449,6 +490,8 @@ class Edit:
         if errors:
             raise Problems(list(dict.fromkeys(errors)))
         checked = {}
+        for name in self.touched:
+            self.settle(self.table(name))
         for name in self.touched:
             table = self.table(name)
             self.project.load(*catalog.targets(table))

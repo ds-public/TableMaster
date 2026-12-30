@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
 from table_master.adapters import settings, work
 from table_master.gui import start, tables, theme, tips
 from table_master.gui.exporting import Export
-from table_master.gui.grid import CHECK, NUMBER, SIDE, SYSTEM
+from table_master.gui.grid import CHECK, NUMBER, SIDE
+from table_master.gui.sheet import SYSTEM
 from table_master.gui.management import History, Recovery
 from table_master.gui.panels import Arrange, Sequence
 from table_master.gui.texts import Texts
@@ -77,7 +78,8 @@ def test_switch_and_remember(drive, sandbox):  # noqa: F811
     d.open("Item")
     window = d.window
     texts = [a.text() for a in menu(window).actions() if not a.isSeparator()]
-    assert texts == ["システム行をたたむ", "無効な行を隠す", "ライトモード", "ダークモード", "TIPS を表示"]
+    assert texts == ["システム行をたたむ", "無効な行を隠す", "1 行ごとに色を変える", "ウィンドウの固定", "ラベルの範囲をたたむ", "すべてのラベルをたたむ",
+                     "すべてのラベルを開く", "ライトモード", "ダークモード", "TIPS を表示"]
     dialog = Export(window)
     dialog.show()
     for name in (theme.LIGHT, theme.DARK, theme.LIGHT):

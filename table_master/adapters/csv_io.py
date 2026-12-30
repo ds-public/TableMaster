@@ -4,7 +4,7 @@ import csv
 import io
 
 from ..core import selection, types
-from ..core.forms import DISABLED
+from ..core.forms import DISABLED, LABEL
 from ..core.problem import Problem, Problems
 
 # 1 つのセルの、文字数の上限
@@ -28,13 +28,13 @@ def read(raw, table):
         raise wrong("CSV の 1 行目に、カラム名を書いてください。")
     places, seen = [], {}
     for label in map(str.strip, lines[0]):
-        place = (DISABLED, None) if label == DISABLED else selection.read_label(table, label)
+        place = (label, None) if label in (DISABLED, LABEL) else selection.read_label(table, label)
         if place in places:
             raise wrong(f"{label} という見出しが 2 回あります。")
         places.append(place)
         seen.setdefault(place[0], set()).add(place[1])
     for name, indices in seen.items():
-        length = 0 if name == DISABLED else table.column[name].length
+        length = 0 if name in (DISABLED, LABEL) else table.column[name].length
         if length and indices != set(range(length)):
             raise wrong(f"配列の {name} には、{name}[0] から {name}[{length - 1}] までのすべての見出しが必要です。", column=name)
     result, problems = [], []
@@ -45,7 +45,7 @@ def read(raw, table):
         item = {}
         for (name, index), cell in zip(places, line):
             try:
-                value = _cell("bool" if name == DISABLED else table.column[name].type, cell)
+                value = _cell("bool" if name == DISABLED else "string" if name == LABEL else table.column[name].type, cell)
             except ValueError as exc:
                 problems.append(wrong(f"{name}: {exc}。", row=number, column=name, value=cell))
                 continue
@@ -53,6 +53,14 @@ def read(raw, table):
                 item[name] = bool(value) if name == DISABLED else value
             else:
                 item.setdefault(name, [None] * table.column[name].length)[index] = value
+        # ラベルは、文字を書いた行だけに付ける
+        if item.get(LABEL) is None:
+            item.pop(LABEL, None)
+        else:
+            if any(value is not None and value is not False and value != [None] * len(value if isinstance(value, list) else ())
+                   for name, value in item.items() if name != LABEL):
+                problems.append(wrong(f"{LABEL} を書いた行のほかのセルは、空にしてください。", row=number, column=LABEL))
+            item = {LABEL: item[LABEL]}
         result.append(item)
     if problems:
         raise Problems(problems)
