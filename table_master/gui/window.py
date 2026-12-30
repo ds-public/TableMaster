@@ -160,8 +160,8 @@ class Window(QMainWindow):
         file, edit, look, row, column, table, group_menu, guide = (bar.addMenu(text) for text in (
             "ファイル", "編集", "表示", "行", "カラム", "テーブル", "グループ", "ヘルプ"))
         add(file, "open", "プロジェクトを開く…", self.choose_project, ["Ctrl+O"], "別のプロジェクトを選ぶか、新しく作ります")
-        add(file, "save_table", "テーブルを保存", self.save_table, (), "前面のタブのテーブルだけを保存します。一緒に変えたテーブルがあれば、それも含めます")
-        add(file, "save", "プロジェクトを保存", self.save, ["Ctrl+S"], "変更のあるすべてのテーブルと、グループと並び順を、まとめて保存します")
+        add(file, "save_table", "テーブルを保存", self.save_table, ["Ctrl+S"], "前面のタブのテーブルだけを保存します。一緒に変えたテーブルがあれば、それも含めます")
+        add(file, "save", "プロジェクトを保存", self.save, ["Ctrl+Shift+S"], "変更のあるすべてのテーブルと、グループと並び順を、まとめて保存します")
         add(file, "reload", "保存済みの内容を読み直す", self.reload, ["F5"], "ファイルを読み直します。未保存の変更があれば、捨ててよいかを確かめます")
         file.addSeparator()
         add(file, "export", "エクスポート…", self.open_export, ["Ctrl+E"], "ゲームで使うデータを出力します。検査のエラーがあれば、何も出力しません")

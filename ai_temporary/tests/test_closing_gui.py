@@ -176,3 +176,15 @@ def test_save_the_table_with_its_links(drive, sandbox):  # noqa: F811
     assert len(d.window.session.dirty) > 1
     d.do("save_table")
     assert not d.window.session.dirty and "関係する変更も保存しました" in d.window.statusBar().currentMessage()
+
+
+def test_keys_to_save(drive, box):  # noqa: F811
+    d = drive(box)
+    edit(d, "A", "X")
+    d.key(Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+    assert d.window.session.dirty == {"A"} and on_disk(d, "X")
+    # 前面のテーブルに変更がなければ、何も保存しない
+    d.key(Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+    assert d.window.session.dirty == {"A"}
+    d.key(Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    assert not d.window.session.dirty and on_disk(d, "A")
