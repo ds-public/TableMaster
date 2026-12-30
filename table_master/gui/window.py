@@ -34,6 +34,10 @@ UNSAVED = "画面の変更を保存できなかったため、書き込めませ
 WAITING = ("SESSION_LOCKED", "SESSION_BUSY")
 
 
+# グループをまとめて開閉する項目の、文言、説明、開くか
+OPENING = (("すべて展開", "左の一覧の、すべてのグループを開きます", True), ("すべて折畳", "左の一覧の、すべてのグループをたたみます", False))
+
+
 class Tab(QWidget):
     """1 つのテーブルのタブ。表は、初めて見せるときに作る。"""
 
@@ -98,7 +102,9 @@ class Window(QMainWindow):
         self.side = Side(self.search, self.tree)
         self.side.folded.connect(self.fold_side)
         self.tabs = QTabWidget(tabsClosable=True, movable=True, documentMode=True)
-        self.tabs.tabBar().setToolTip("開いているテーブルです。* は、未保存の変更があることを示します\nドラッグすると、並び順を変えます")
+        self.tabs.tabBar().setToolTip("開いているテーブルです。* は、未保存の変更があることを示します\nドラッグすると、並び順を変えます。右クリックで、まとめて閉じられます")
+        self.tabs.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tabs.tabBar().customContextMenuRequested.connect(self.open_tab_menu)
         # Qt が名前を付けた部品は、まとめて組み込むときに除かれる
         watch(self.tabs.tabBar())
         self.tabs.tabCloseRequested.connect(self.close_tab)
@@ -154,7 +160,8 @@ class Window(QMainWindow):
         file, edit, look, row, column, table, group_menu, guide = (bar.addMenu(text) for text in (
             "ファイル", "編集", "表示", "行", "カラム", "テーブル", "グループ", "ヘルプ"))
         add(file, "open", "プロジェクトを開く…", self.choose_project, ["Ctrl+O"], "別のプロジェクトを選ぶか、新しく作ります")
-        add(file, "save", "保存", self.save, ["Ctrl+S"], "変更のあるすべてのテーブルを、まとめて保存します")
+        add(file, "save_table", "テーブルを保存", self.save_table, (), "前面のタブのテーブルだけを保存します。一緒に変えたテーブルがあれば、それも含めます")
+        add(file, "save", "プロジェクトを保存", self.save, ["Ctrl+S"], "変更のあるすべてのテーブルと、グループと並び順を、まとめて保存します")
         add(file, "reload", "保存済みの内容を読み直す", self.reload, ["F5"], "ファイルを読み直します。未保存の変更があれば、捨ててよいかを確かめます")
         file.addSeparator()
         add(file, "export", "エクスポート…", self.open_export, ["Ctrl+E"], "ゲームで使うデータを出力します。検査のエラーがあれば、何も出力しません")
@@ -214,6 +221,9 @@ class Window(QMainWindow):
         group_menu.addSeparator()
         add(group_menu, "delete_group", "グループを削除", lambda: self.delete_group(self.chosen_group()), (),
             "左の一覧で選んでいるグループと、属するテーブルを消します。テーブルがあれば、先に確認します")
+        group_menu.addSeparator()
+        for text, tip, on in OPENING:
+            add(group_menu, "open_groups" if on else "fold_groups", text, lambda on=on: self.tree.open_groups(on), (), tip)
         add(look, "fold", "システム行をたたむ", lambda on: self.fold(), (), "表示名の行だけを残します", checkable=True)
         add(look, "hide", "無効な行を隠す", self.hide_disabled, (), "無効にした行を、表に示しません。データは変わりません", checkable=True)
         add(look, "stripe", "1 行ごとに色を変える", self.change_stripes, (), "有効な行の下地を、2 色で交互に示します。すべてのテーブルに共通です", checkable=True)
@@ -627,14 +637,100 @@ class Window(QMainWindow):
                 bar.setValue(value)
 
     def close_tab(self, index):
-        tab = self.tabs.widget(index)
-        if tab.sheet:
-            if not tab.sheet.commit():
-                return
-            self.view["tables"][tab.name] = self.state_of(tab)
-        self.tabs.removeTab(index)
-        tab.deleteLater()
-        self.update_status()
+        self.guard(lambda: self.close_tabs([self.tabs.widget(index)]))
+
+    def close_tabs(self, tabs):
+        """タブを順に閉じる。未保存の変更があれば、テーブルごとに扱いを尋ねる。取り消されたら、残りを閉じずに偽を返す。"""
+        if not self.flush():
+            return False
+        front = self.tab
+        try:
+            for tab in tabs:
+                # 前のタブで変更を捨てたときに、テーブルがなくなった場合がある
+                if tab in self.pages() and tab.name in self.session.dirty and not self.part_with(tab):
+                    return False
+                if tab in self.pages():
+                    if tab.sheet:
+                        self.view["tables"][tab.name] = self.state_of(tab)
+                    # 閉じる途中で前面に出るタブの表を、いちいち作らない
+                    self.tabs.blockSignals(True)
+                    self.tabs.removeTab(self.tabs.indexOf(tab))
+                    self.tabs.blockSignals(False)
+                    tab.deleteLater()
+            return True
+        finally:
+            if self.tab is front:
+                self.refresh()
+            else:
+                self.show_tab(self.tabs.currentIndex())
+
+    def part_with(self, tab):
+        """閉じるテーブルの、未保存の変更を保存するか捨てる。閉じてよければ真。"""
+        self.tabs.setCurrentWidget(tab)
+        names = self.session.linked(tab.name)
+        others = "、".join(self.title(name) for name in sorted(names - {tab.name}))
+        choice = self.ask("テーブルを閉じる", f"「{self.title(tab.name)}」に未保存の変更があります。保存しますか？", ["保存", "保存しない", "キャンセル"],
+                          f"関係する次の変更も、一緒に保存するか捨てます。\n{others}" if others else "")
+        if choice == 0:
+            return self.store(names)
+        if choice == 1:
+            try:
+                self.session.revert(names, tab.sheet and (tab.name, tab.sheet.current, tab.sheet.extent))
+            except Problem as exc:
+                if exc.code != "EXTERNAL_MODIFICATION":
+                    raise
+                self.changed_outside(exc)
+                return False
+            self.rebuild()
+            self.notify("変更を捨てました。「元に戻す」で取り消せます")
+            return True
+        return False
+
+    def tab_menu(self, tab):
+        """タブの右クリックのメニュー。"""
+        menu, pages = QMenu(self), self.pages()
+        for text, tip, chosen in (("すべてのテーブルを閉じる", "開いているタブを、すべて閉じます。未保存の変更があれば、テーブルごとに確認します", pages),
+                                  ("このテーブル以外を閉じる", "ほかのタブを、すべて閉じます。未保存の変更があれば、テーブルごとに確認します", [p for p in pages if p is not tab])):
+            action = menu.addAction(text)
+            action.setToolTip(tip)
+            action.setEnabled(bool(chosen))
+            action.triggered.connect(lambda _=False, chosen=chosen: self.guard(lambda: self.close_tabs(chosen)))
+        attach(menu)
+        return menu
+
+    def open_tab_menu(self, point):
+        index = self.tabs.tabBar().tabAt(point)
+        if index < 0 or not self.session or not self.flush():
+            return
+        menu = self.tab_menu(self.tabs.widget(index))
+        menu.exec(self.tabs.tabBar().mapToGlobal(point))
+        menu.deleteLater()
+
+    def members(self, group):
+        """グループに属するテーブルの名前を、示す順に並べる。"""
+        return groups.tables(self.session.catalog).get(group, [])
+
+    def open_group(self, group):
+        """グループのテーブルを、すべてタブで開く。表は、前面に出すときに作る。"""
+        if not self.flush():
+            return
+        names = [name for name in self.members(group) if self.session.catalog.usable(name)]
+        opened = {tab.name for tab in self.pages()}
+        self.tabs.blockSignals(True)
+        for name in names:
+            if name not in opened:
+                self.add_tab(name)
+        self.tabs.blockSignals(False)
+        if names and (not self.tab or self.tab.name not in names or not self.tab.sheet):
+            self.open_table(names[0])
+        else:
+            self.refresh()
+        if broken := len(self.members(group)) - len(names):
+            self.notify(f"定義に誤りがあるテーブルを、{broken} 個開けませんでした")
+
+    def close_group(self, group):
+        names = self.members(group)
+        return self.close_tabs([tab for tab in self.pages() if tab.name in names])
 
     def open_menu(self, point):
         if self.sheet and self.sheet.picked:
@@ -801,14 +897,30 @@ class Window(QMainWindow):
         if not self.session.dirty:
             self.notify("未保存の変更はありません")
             return True
+        return self.store()
+
+    def save_table(self):
+        """前面のテーブルだけを保存する。保存できたら真。"""
+        if not self.session or not self.tab or not self.flush():
+            return False
+        name = self.tab.name
+        if name not in self.session.dirty:
+            self.notify("このテーブルに、未保存の変更はありません")
+            return True
+        return self.store(self.session.linked(name), name)
+
+    def store(self, names=None, name=None):
+        """names の変更を保存する。省くと、すべての変更とする。name は、対象として選んだテーブル。保存できたら真。"""
         try:
-            warnings = self.session.save()
+            warnings = self.session.save(names)
         except Problem as exc:
             if exc.code != "EXTERNAL_MODIFICATION":
                 raise
             return self.changed_outside(exc)
         self.refresh()
-        self.notify("保存しました" + (f"。警告が {len(warnings)} 件あります。最初は「{warnings[0].message}」です" if warnings else ""))
+        others = "、".join(self.title(other) for other in sorted((names or set()) - {name})) if name else ""
+        done = f"「{self.title(name)}」を保存しました" + (f"。関係する変更も保存しました: {others}" if others else "") if name else "保存しました"
+        self.notify(done + (f"。警告が {len(warnings)} 件あります。最初は「{warnings[0].message}」です" if warnings else ""))
         return True
 
     def sequence(self):
@@ -1243,6 +1355,8 @@ class Window(QMainWindow):
         for key, text in (("set_group", "グループの設定…"), ("delete_group", "グループを削除")):
             self.actions_[key].setText(text.replace("グループ", f"グループ{name}", 1))
             self.actions_[key].setEnabled(bool(group))
+        for key in ("open_groups", "fold_groups"):
+            self.actions_[key].setEnabled(self.tree.has_groups())
 
     def move_group(self, group, before):
         """一覧でのドラッグ。"""
@@ -1300,6 +1414,13 @@ class Window(QMainWindow):
             add("グループを削除", "グループと、属するテーブルを消します。テーブルがあれば、先に確認します", lambda: self.delete_group(group))
             menu.addSeparator()
             create()
+            names, opened = [name for name in self.members(group) if self.session.catalog.usable(name)], {tab.name for tab in self.pages()}
+            add("テーブルをすべて開く", "このグループのテーブルを、すべてタブで開きます", lambda: self.open_group(group), bool(set(names) - opened))
+            add("テーブルをすべて閉じる", "このグループのテーブルのタブを、すべて閉じます。未保存の変更があれば、テーブルごとに確認します",
+                lambda: self.close_group(group), bool(set(names) & opened))
+        menu.addSeparator()
+        for text, tip, on in OPENING:
+            add(text, tip, lambda on=on: self.tree.open_groups(on), self.tree.has_groups())
         attach(menu)
         return menu
 
@@ -1428,7 +1549,9 @@ class Window(QMainWindow):
             self.tab.bar.folding.setChecked(grid.folded)
             self.tab.bar.striping.setChecked(Grid.striped)
         self.update_targets()
-        self.actions_["save"].setEnabled(bool(session and session.dirty) or bool(sheet and sheet.editor.active) or bool(self.popup))
+        typing = bool(sheet and sheet.editor.active) or bool(self.popup)
+        self.actions_["save"].setEnabled(bool(session and session.dirty) or typing)
+        self.actions_["save_table"].setEnabled(bool(self.tab and session and self.tab.name in session.dirty) or bool(self.tab) and typing)
         for key in ("undo", "redo"):
             stack = getattr(session, f"{key}_stack") if session else []
             self.actions_[key].setEnabled(bool(stack) or bool(sheet and sheet.editor.active))

@@ -31,6 +31,8 @@ COLORS = dict(
     tip=("#283548", "#FFFFFF"), notice=("#FFCE65", "#6B4A00"),
     # TIPS の中の、目立たせる文字と、その下地。白い下地では黄色の文字を読めないため、明るい配色では下地を黄色にする
     marked=("#FFD84A", "#1E2733"), marked_back=("#283548", "#FFE680"),
+    # 非推奨のカラムの名前
+    obsolete=("#FF8050", "#B53400"),
     # 一覧の、グループの印と、テーブルの種類の印
     folder=("#D8B45C", "#D6A233"),
     several=("#6FB4FF", "#1C62B8"), single=("#F0B04A", "#9A5600"), enum=("#C9A2FF", "#7A3DBF"),

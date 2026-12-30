@@ -23,8 +23,8 @@ SWITCH = "マウスを重ねた部品の説明を、表示するか切り替え�
 SHOW_TIME, GAP, WIDTH = 12000, 3, 640
 ROLE = Qt.ItemDataRole.ToolTipRole
 E = QEvent.Type
-# 目立たせる範囲の、始まりと終わり。文字としては使われない番号を選ぶ
-START, END = "\ue000", "\ue001"
+# 色を付ける範囲の、始まり（色の用途ごと）と終わり。文字としては使われない番号を選ぶ
+STARTS, END = dict(marked="\ue000", obsolete="\ue002"), "\ue001"
 HIDING = {E.Leave, E.Hide, E.MouseButtonPress, E.Wheel, E.KeyPress}
 CHANGING = {E.ToolTipChange, E.EnabledChange}
 
@@ -139,16 +139,18 @@ class Tips(QObject):
         self.timer.stop()
 
 
-def mark(text):
-    """説明の中で、黄色で目立たせる文字にする。"""
-    return f"{START}{text}{END}"
+def mark(text, use="marked"):
+    """説明の中で、色を付ける文字にする。marked は黄色で目立たせ、obsolete は非推奨の名前の色にする。"""
+    return f"{STARTS[use]}{text}{END}"
 
 
 def dress(label, text):
     """説明を示す。利用者と AI が書いた文字は、どの場合も書式として解釈させない。"""
-    if START in text:
-        style = f"color:{theme.code('marked')}; background-color:{theme.code('marked_back')};"
-        text = escape(text).replace(START, f'<span style="{style}">').replace(END, "</span>").replace("\n", "<br>")
+    if END in text:
+        text = escape(text).replace(END, "</span>").replace("\n", "<br>")
+        for use, start in STARTS.items():
+            back = f" background-color:{theme.code('marked_back')};" if use == "marked" else ""
+            text = text.replace(start, f'<span style="color:{theme.code(use)};{back}">')
         label.setTextFormat(Qt.TextFormat.RichText)
         label.setText(f'<div style="white-space:pre-wrap;">{text}</div>')
     else:

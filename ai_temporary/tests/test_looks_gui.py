@@ -173,6 +173,7 @@ def test_cells_are_explained_at_once(drive, sandbox):  # noqa: F811
     port, column = s.viewport(), d.column("price_sell")
     move(port, s.x(column) + 5, 2 * SYSTEM + 3)
     assert "非推奨" in shown() and theme.code("marked") in Tips.shared().label.text()
+    assert f'color:{theme.code("obsolete")};">price_sell</span>' in Tips.shared().label.text()
     # セルの下に出し、同じセルの中では動かさない
     place = Tips.shared().label.pos()
     assert place.y() >= port.mapToGlobal(QPoint(0, 3 * SYSTEM)).y()
@@ -303,3 +304,22 @@ def test_marked_text(app, monkeypatch, name):  # noqa: F811
     # 目立たせても、大きさはほとんど変わらない
     assert label.textFormat() == Qt.TextFormat.PlainText and abs(found.width() - label.sizeHint().width()) <= 6 and abs(found.height() - label.sizeHint().height()) <= 6
     assert contrast(theme.code("marked"), theme.code("marked_back")) >= 4.5
+
+
+@THEMES
+def test_obsolete_name(drive, sandbox, monkeypatch, name):  # noqa: F811
+    """非推奨のカラムだけ、名前の色を変える。"""
+    monkeypatch.setattr(theme, "current", name)
+    for back, least in (("field", 4.5), ("tip", 4.5), ("disabled", 4.5), ("window", 4.5), ("select", 3.5)):
+        assert contrast(theme.code("obsolete"), theme.code(back)) >= least, back
+    d = drive(sandbox)
+    d.window.change_theme(name)
+    s = d.open("Item")
+    s.resize(2400, 400)
+    image, want = s.viewport().grab().toImage(), theme.color("obsolete")
+    near = lambda c: max(abs(c.red() - want.red()), abs(c.green() - want.green()), abs(c.blue() - want.blue())) < 40
+
+    def found(column, item):
+        x, y, scale = s.x(d.column(column)), item * SYSTEM, image.devicePixelRatio()
+        return sum(near(image.pixelColor(int(n * scale), int(m * scale))) for n in range(x + 4, x + 60) for m in range(y + 1, y + SYSTEM - 1))
+    assert found("price_sell", 2) and not found("price_buy", 2) and not found("price_sell", 3)

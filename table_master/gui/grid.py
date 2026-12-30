@@ -464,7 +464,7 @@ class Grid(Sheet):
                     self.draw_mark(p, self.mark_box(cell, y), cell, c)
                 width = min(width, self.right(start) - MARK - seen - 5) if end - start > 1 else width - MARK + 3
             p.setFont(font)
-            p.setPen(c["error_mark" if item == 3 and info.lost else "weak" if weak else "text"])
+            p.setPen(c["error_mark" if item == 3 and info.lost else "obsolete" if item == 2 and "obsolete" in info.data else "weak" if weak else "text"])
             if text and width > 4:
                 p.drawText(box, LEFT | MIDDLE, short(font, text, width))
             p.setPen(line)
@@ -855,6 +855,8 @@ class Grid(Sheet):
 
 def describe_system(doc, info, item):
     text, _ = document.system(doc.table, info, item)
+    if item == 2 and "obsolete" in info.data:
+        text = mark(text, "obsolete")
     lines = [text, *(("エラー: " if stops else "警告: ") + str(problem) for problem, stops in doc.system_marks.get((item, info.name), ()))]
     if item == 0 and "target" not in info.data:
         lines.append("テーブルの設定に従います")

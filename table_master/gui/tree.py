@@ -150,6 +150,18 @@ class Tree(QTreeWidget):
             if item.data(0, GROUP) in folded:
                 item.setExpanded(False)
 
+    def has_groups(self):
+        return any(item.data(0, GROUP) is not None for item in self.each())
+
+    def open_groups(self, on):
+        """すべてのグループを、開くか、たたむ。"""
+        self.waiting.stop()
+        for item in self.each():
+            if item.data(0, GROUP) is not None:
+                item.setExpanded(on)
+        if on and self.currentItem():
+            self.scrollToItem(self.currentItem())
+
     def point(self, name):
         """テーブルを選び、見えるようにする。たたんだグループは開く。"""
         if item := self.find(name):

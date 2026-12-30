@@ -110,7 +110,7 @@ class Single(Sheet):
                     width -= 46
                 font = self.bold if item == 5 else self.small
                 p.setFont(font)
-                p.setPen(c["error_mark" if item == 3 and info.lost else "weak" if weak else "text"])
+                p.setPen(c["error_mark" if item == 3 and info.lost else "obsolete" if item == 2 and "obsolete" in info.data else "weak" if weak else "text"])
                 p.drawText(box.adjusted(5, 0, -5, 0), LEFT | MIDDLE, short(font, text, width))
         p.setPen(line)
         for row in rows:

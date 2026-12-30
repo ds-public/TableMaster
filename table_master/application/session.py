@@ -42,6 +42,8 @@ class Delta:
         self.states = states
         self.rows = changed  # （レコード、変更前の内容、変更後の内容）の一覧
         self.tokens = tokens  # テーブルの名前から、前後の版を得る辞書
+        self.kept = set()  # この操作の後の内容を保存した、テーブルの名前
+        self.reverts = False  # 保存済みの内容に戻す操作か
 
 
 class Session:
@@ -82,6 +84,9 @@ class Session:
         self.project, self.signature, self.known = project, signature, known
         self.stashes, self.stashed, self.failure = [], None, None
         self.undo_stack, self.redo_stack = [], []
+        self.links = []  # 上限を超えて履歴から除いた操作が、一緒に変えたテーブルの名前の集まり
+        self.origin = {}
+        self._remember(project.catalog.tables.keys() | project.catalog.broken.keys())
         self.versions, self.saved = {}, {}
         self.labels, self.lists, self.findings, self.counts = {}, {}, {}, {}
         self.files = {t.file for t in project.catalog.tables.values()} | {
@@ -341,12 +346,18 @@ class Session:
         self.undo_stack.append(Delta(label, place, (State(before, rows), State(self.catalog, after)),
                                      [(row, content, dict(row)) for row, content in edit.originals.values()], tokens, renamed,
                                      (affected, findings, dict(self.findings))))
-        del self.undo_stack[:-settings.number("undoLimit")]
+        self._trim()
         self.redo_stack.clear()
         self.versions |= {name: new for name, (_, new) in tokens.items()}
         self.labels.clear()
         self.lists.clear()
         return True
+
+    def _trim(self):
+        """上限を超えた履歴を除く。一緒に変えたテーブルは覚えておく。"""
+        extra = self.undo_stack[:-settings.number("undoLimit")]
+        self.links += [set(delta.tokens) - delta.kept for delta in extra]
+        del self.undo_stack[:len(extra)]
 
     def _arranged(self, before, after):
         """グループと並び順が変わった場合の、前後の版。"""
@@ -391,18 +402,129 @@ class Session:
         self.settle()
         return delta
 
+    # ---- 一部のテーブルの保存と破棄
+
+    def _remember(self, names):
+        """保存済みの内容の、テーブルのファイルと、定義の形を控える。"""
+        files, tables = groups.files(self.catalog), self.catalog.tables
+        for name in names:
+            self.origin.pop(name, None)
+            if name in files:
+                self.origin[name] = files[name], self._shape(tables[name]) if name in tables else None
+
+    @staticmethod
+    def _shape(table):
+        """ほかのテーブルとの関わりに影響する定義。表示名や説明は含めない。"""
+        return ([(c.name, c.type, c.nullable, c.length, c.reference) for c in table.columns],
+                [table.data.get(key) for key in ("definition", "rowMode", "primaryKey", "secondaryKeys")])
+
+    def _files_of(self, names):
+        """names の変更に関わるファイル。保存済みの場所と、今の場所の両方を含める。"""
+        now = groups.files(self.catalog)
+        found = {file for name in names for file in (*self.origin.get(name, ((),))[0], *now.get(name, ()))}
+        return found | ({self.project.file} if groups.LAYOUT in names else set())
+
+    def linked(self, name):
+        """name と一緒に保存するか捨てる必要がある、未保存の変更の名前。name を含む。
+
+        片方だけを保存すると食い違うため、同じ操作で変えたものと、定義が互いに関わるものをまとめる。
+        """
+        dirty, now, links, past = self.dirty, groups.files(self.catalog), list(self.links), set()
+        for delta in reversed(self.undo_stack):
+            names = delta.tokens.keys() - delta.kept - past
+            if delta.reverts:
+                past |= names
+            else:
+                links.append(names)
+        links += [delta.tokens.keys() & delta.kept for delta in self.redo_stack]
+        tables = self.catalog.tables
+        # 定義の形か場所が、保存済みの内容と違うテーブル
+        changed = {n for n in dirty & tables.keys() if self.origin.get(n) != (now[n], self._shape(tables[n]))}
+        for one in changed:
+            table = tables[one]
+            links += [{one, other} for other in ({*self.catalog.targets(table), table.data.get("definition")} & changed)]
+            if self.origin.get(one, (None,))[0] != now[one]:
+                links.append({one, groups.LAYOUT})
+        found, size = {name}, 0
+        while size != len(found):
+            size = len(found)
+            for link in links:
+                if found & (link := link & dirty):
+                    found |= link
+        return found
+
+    def _part(self, names):
+        """names の未保存の変更だけを、ファイルの内容で返す。"""
+        files = self._files_of(names)
+        return {file: data for file, data in self._pending(names).changes().items() if file in files}
+
+    def revert(self, names, place=None):
+        """names の未保存の変更だけを捨て、保存済みの内容に戻す。元に戻す操作の対象とする。names は linked で得たものとする。"""
+        self.acquire()
+        self.verify()
+        self._join()
+        project, before, others = self.project, self.catalog, self.dirty - names
+        with access(self.root):
+            edit = saving.merge(Project(self.root), self._part(others), [])
+            after = edit.catalog
+            # 保存済みの内容と、残す変更は、画面の側の読み込みでは得られないため、ここで読む
+            edit.project.load(*(n for n in names | others if after.usable(n)))
+            for name in names & after.tables.keys():
+                project.note(after.tables[name].file)
+        rows = {name: table.rows for name, table in before.tables.items()}
+        self.kept = set()
+        for name, table in after.tables.items():
+            old = before.tables.get(name)
+            if name not in names and old and old.rows is not None and old.data == table.data and self._shape(old) == self._shape(table):
+                table.rows = old.rows
+                self.kept.add(name)
+            elif old and old.rows is not None and after.usable(name):
+                # 共有元の定義が戻ると、レコードの形も変わる
+                edit.project.load(name)
+        tokens = {name: (self.versions.get(name), self.saved.get(name)) for name in names}
+        findings, affected = dict(self.findings), self._affected(names)
+        project.catalog = after
+        affected |= self._affected(names)
+        for name in affected:
+            self.findings.pop(name, None)
+        delta = Delta("変更の破棄", place, (State(before, rows), State(after, {n: t.rows for n, t in after.tables.items()})),
+                      [], tokens, {}, (affected, findings, dict(self.findings)))
+        delta.reverts = True
+        self.undo_stack.append(delta)
+        self._trim()
+        self.redo_stack.clear()
+        self.versions |= {name: new for name, (_, new) in tokens.items()}
+        self.labels.clear()
+        self.lists.clear()
+        self._restash()
+        self.settle()
+
+    def _restash(self):
+        """一部だけを保存するか捨てた後に、退避を、残っている変更だけの内容に改める。"""
+        had = bool(self.stashes)
+        self.forget()
+        if had:
+            self.stash()
+
     # ---- 保存
 
-    def save(self):
-        """変更のある全テーブルを、1 つの保存単位として書き込み、警告を返す。"""
-        if not self.dirty:
+    def save(self, names=None):
+        """変更のあるテーブルを、1 つの保存単位として書き込み、警告を返す。names は linked で得たもので、省くと全テーブルとする。"""
+        names = self.dirty if names is None else self.dirty & names
+        if not names:
             return []
         self.acquire()
         self._join()
-        project, edit = self.project, self._pending()
+        project, whole = self.project, names == self.dirty
         with access(self.root):
-            warnings = edit.finish()
-            changes = edit.changes()
+            if whole:
+                edit = self._pending()
+                warnings = edit.finish()
+                changes = edit.changes()
+            else:
+                warnings, changes = [], self._part(names)
+                # 残す変更を除いた、保存した後の内容で検査する
+                saving.merge(Project(self.root), changes, warnings)
         if changes:
             store(project, changes, "save", "", warnings, owner=self.owner)
             for file, data in changes.items():
@@ -416,16 +538,26 @@ class Session:
                     self.files.add(file)
             with access(self.root):
                 self.signature, self.known = self._signature(project), self.stamp()
-        self.saved = dict(self.versions)
-        self._cleared()
-        self.release()
+        self._remember(names)
+        for delta in self.undo_stack:
+            delta.kept |= names & delta.tokens.keys()
+        for delta in self.redo_stack:
+            delta.kept -= names
+        self.links = [link - names for link in self.links]
+        self.saved |= {name: self.versions.get(name) for name in names}
+        if whole:
+            self._cleared()
+        else:
+            self._restash()
+        self.settle()
         return warnings
 
-    def _pending(self):
-        """未保存の変更があるテーブルを対象とした編集。"""
+    def _pending(self, names=None):
+        """未保存の変更があるテーブルを対象とした編集。names があれば、それだけを対象とする。"""
+        names = self.dirty if names is None else names
         edit = Edit(self.project)
         edit.files = set(self.files)
-        edit.touched = {name: {} for name in self.dirty if name in self.catalog.tables}
+        edit.touched = {name: {} for name in names if name in self.catalog.tables}
         return edit
 
     def overwrite(self):

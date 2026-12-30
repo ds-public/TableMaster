@@ -69,8 +69,8 @@ def do(d, item, text, change):
 def test_add_set_and_delete_a_group(drive, sandbox):  # noqa: F811
     d = drive(sandbox)
     tree = d.window.tree
-    assert list(menu(d, None)) == ["テーブルを追加…", "グループを追加…"]
-    assert list(menu(d, tree.find(group="Enums"))) == ["名前を変更", "グループの設定…", "グループを追加…", "グループを削除", "テーブルを追加…"]
+    assert list(menu(d, None)) == ["テーブルを追加…", "グループを追加…", "すべて展開", "すべて折畳"]
+    assert list(menu(d, tree.find(group="Enums"))) == ["名前を変更", "グループの設定…", "グループを追加…", "グループを削除", "テーブルを追加…", "テーブルをすべて開く", "テーブルをすべて閉じる", "すべて展開", "すべて折畳"]
     assert {"テーブルを削除", "テーブルを追加…", "グループを追加…"} <= menu(d, tree.find("Item")).keys() and "グループを削除" not in menu(d, tree.find("Item"))
     form = do(d, None, "グループを追加…", lambda f: (f.name.setText("a:b"), f.finish(), f.name.setText("Player"), f.shown.setText("プレイヤー"),
                                                 f.memo.setPlainText("持ち物と\n初期値")))
@@ -224,6 +224,7 @@ def test_the_list_follows_the_tab(drive, sandbox):  # noqa: F811
     QTest.mouseClick(bar, LEFT, NO, bar.tabRect(0).center())
     assert tree.find(group="Enums").isExpanded()
     # 閉じて前面に出たテーブルと、ID を変えたテーブルにも合わせる
+    d.answers = [0]
     w.close_tab(0)
     assert w.tab.name == current() == "Item"
     w.apply([dict(op="RenameTable", table="Item", to="Goods")], "x")
@@ -332,6 +333,40 @@ def test_order_of_the_context_menu(drive, sandbox):  # noqa: F811
     d = drive(sandbox)
     tree = d.window.tree
     texts = lambda item: [a.text().removesuffix("…") for a in d.window.tree_menu(item).actions()]
-    assert texts(tree.find("Item")) == ["開く", "名前を変更", "テーブルの設定", "テーブルを追加", "テーブルを複製", "テーブルを削除", "", "参照元を表示する", "", "グループを追加"]
-    assert texts(tree.find(group="Enums")) == ["名前を変更", "グループの設定", "グループを追加", "グループを削除", "", "テーブルを追加"]
-    assert texts(None) == ["テーブルを追加", "", "グループを追加"]
+    assert texts(tree.find("Item")) == ["開く", "名前を変更", "テーブルの設定", "テーブルを追加", "テーブルを複製", "テーブルを削除", "", "参照元を表示する", "", "グループを追加", "", "すべて展開", "すべて折畳"]
+    assert texts(tree.find(group="Enums")) == ["名前を変更", "グループの設定", "グループを追加", "グループを削除", "", "テーブルを追加", "テーブルをすべて開く", "テーブルをすべて閉じる", "", "すべて展開", "すべて折畳"]
+    assert texts(None) == ["テーブルを追加", "", "グループを追加", "", "すべて展開", "すべて折畳"]
+
+
+def test_open_and_fold_all_groups(drive, sandbox):  # noqa: F811
+    d = drive(sandbox)
+    w, tree = d.window, d.window.tree
+    do(d, None, "グループを追加…", lambda f: f.name.setText("Player"))
+    do(d, tree.find(group="Player"), "テーブルを追加…", lambda f: f.name.setText("Bag"))
+    opened = lambda: [tree.find(group=g).isExpanded() for g in ("Enums", "Player")]
+    tree.find(group="Enums").setExpanded(True)
+    tree.find(group="Player").setExpanded(False)
+    steps = len(w.session.undo_stack)
+    menu(d, None)["すべて展開"].trigger()
+    assert opened() == [True, True]
+    # たたんでも、開いているタブは変わらず、一覧を作り直しても保つ
+    tree.point("Bag")
+    tab = w.tab
+    menu(d, tree.find("Item"))["すべて折畳"].trigger()
+    d.app.processEvents()
+    assert opened() == [False, False] and w.tab is tab and len(w.session.undo_stack) == steps
+    w.fill_tree()
+    assert opened() == [False, False]
+    w.actions_["open_groups"].trigger()
+    assert opened() == [True, True]
+    w.actions_["fold_groups"].trigger()
+    assert opened() == [False, False]
+
+
+def test_no_groups_to_open(drive, sandbox):  # noqa: F811
+    d = drive(sandbox)
+    w = d.window
+    assert w.actions_["open_groups"].isEnabled() and w.actions_["fold_groups"].isEnabled()
+    d.answers = [0]
+    menu(d, w.tree.find(group="Enums"))["グループを削除"].trigger()
+    assert not w.tree.has_groups() and not w.actions_["open_groups"].isEnabled() and not menu(d, None)["すべて折畳"].isEnabled()
