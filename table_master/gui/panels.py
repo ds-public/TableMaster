@@ -33,7 +33,7 @@ class Arrange(Dialog):
     def __init__(self, parent, doc, cell):
         super().__init__(parent)
         self.doc, self.cell = doc, cell
-        self.setWindowTitle(f"{document.system(doc.table, doc.cells[cell][0], 5)[0]} の並べ替えと絞り込み")
+        self.setWindowTitle(f"{document.system(doc.table, doc.cells[cell][0], 5)[0]} 行の並べ替えと絞り込み")
         self.resize(320, 440)
         layout = QVBoxLayout(self)
         line = QHBoxLayout()
@@ -61,7 +61,7 @@ class Arrange(Dialog):
                 values.setdefault(doc.shown(row, cell), doc.effective(row, cell))
         self.values = sorted(values, key=lambda text: (values[text] is None, values[text] if values[text] is not None else 0))
         self.checked = set(self.values) if allowed is None else allowed & values.keys()
-        buttons(self, layout)
+        buttons(self, layout, "実行する").setToolTip("選んだ順番と値で、表の見え方を変えます。保存する順番は変えません")
         self.search.textChanged.connect(self.narrow)
         self.every.clicked.connect(self.check_all)
         self.list.itemChanged.connect(self.check)

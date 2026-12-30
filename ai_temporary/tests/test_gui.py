@@ -10,7 +10,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QInputMethodEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QAbstractButton, QApplication, QMessageBox
 from shiboken6 import delete
 
 from conftest import Sandbox, table
@@ -436,6 +436,7 @@ def test_filter_needs_a_value(drive, small):
     d = drive(small)
     d.open("T")
     dialog = Arrange(d.window, d.sheet.doc, 1)
+    assert dialog.windowTitle().endswith(" 行の並べ替えと絞り込み") and "実行する" in [b.text() for b in dialog.findChildren(QAbstractButton)]
     dialog.every.click()
     dialog.finish()
     assert not d.sheet.doc.filters and "1 つ以上" in dialog.notice.text()
