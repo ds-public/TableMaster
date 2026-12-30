@@ -24,3 +24,4 @@
 - [M6 GUI：システム行とリレーション](records/M6Results.md)
 - [M7 GUI：保存と管理の統合](records/M7Results.md)
 - [M8 性能、説明書、受け入れ試験](records/M8Results.md)
+- [レジストリと利用者のフォルダの確認](records/StorageCheck.md)
