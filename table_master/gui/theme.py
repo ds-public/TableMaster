@@ -82,6 +82,7 @@ QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpin
 QPushButton:disabled, QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
     color:$off_text; background:$off; border-color:$off_edge; }
 QListView, QListWidget, QTreeWidget { background:$field; border:1px solid $off_edge; }
+QTreeWidget { alternate-background-color:$stripe; }
 QListView::item, QTreeWidget::item { padding:3px; }
 QListView::item:selected, QTreeWidget::item:selected { background:$selected; color:$selected_text; }
 QStatusBar::item { border:0; }

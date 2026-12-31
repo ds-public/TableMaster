@@ -428,3 +428,13 @@ def test_no_groups_to_open(drive, sandbox):  # noqa: F811
     d.answers = [0]
     menu(d, w.tree.find(group="Enums"))["グループを削除"].trigger()
     assert not w.tree.has_groups() and not w.actions_["open_groups"].isEnabled() and not menu(d, None)["すべて折畳"].isEnabled()
+
+
+def test_rows_are_striped(drive, sandbox):  # noqa: F811
+    d = drive(sandbox)
+    tree = d.window.tree
+    rows = [item for item in tree.each() if tree.reachable(item) and not item.isSelected()][:4]
+    image = tree.viewport().grab().toImage()
+    ratio = image.devicePixelRatio()
+    colours = [image.pixelColor(int((tree.viewport().width() - 3) * ratio), int(tree.visualItemRect(item).center().y() * ratio)).name() for item in rows]
+    assert set(colours) == {theme.color("field").name(), theme.color("stripe").name()}

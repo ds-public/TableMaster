@@ -101,6 +101,7 @@ class Tree(QTreeWidget):
     def __init__(self):
         super().__init__(headerHidden=True, indentation=14)
         self.setDragEnabled(True)
+        self.setAlternatingRowColors(True)
         self.setAcceptDrops(True)
         # 落とす場所の印は、グループの行と、テーブルの行の間だけに出すため、自前で描く
         self.setDropIndicatorShown(False)
