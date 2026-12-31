@@ -107,11 +107,64 @@ def test_order_of_groups(plain):
     assert failed(ops(plain, group("MoveGroup", "A", before="Z"))) == "UNKNOWN_GROUP"
 
 
-def test_groups_are_not_nested(plain):
-    """新しい入れ子は作れない。以前の版で作られたフォルダは、1 つのグループとして扱う。"""
-    for item in (group("CreateGroup", "Enums/Sub"), group("RenameGroup", "Enums", to="A/B"), op("MoveTable", folder="Enums/Sub"),
-                 op("CreateTable", "Abc", data=table(dict(id=dict(type="int")), **KEY), folder="A/B")):
-        assert failed(ops(plain, item)) == "INVALID_VALUE"
+def test_nested_groups(plain):
+    """グループの中に、グループを置ける。改名、移動、削除は、中のグループとテーブルにも及ぶ。"""
+    order = lambda: list(tree(plain))[1:]
+    before = every(plain)
+    # 書かれていない外側のグループも加える
+    good(ops(plain, op("MoveTable", "Item", folder="Shop/Goods/Used"), group("CreateGroup", "enums/Sub", name="中"), group("CreateGroup", "Shop/Bag")))
+    assert order() == ["Enums", "Enums/Sub", "Shop", "Shop/Goods", "Shop/Goods/Used", "Shop/Bag"]
+    assert (plain.root / "Tables/Shop/Goods/Used/Item.json").is_file() and (plain.root / "Tables/Enums/Sub").is_dir()
+    good(ops(plain, op("MoveTable", "Storage", folder="Shop"), group("RenameGroup", "Shop", to="Store")))
+    assert order() == ["Enums", "Enums/Sub", "Store", "Store/Goods", "Store/Goods/Used", "Store/Bag"]
+    assert tree(plain)["Store/Goods/Used"][2] == ["Item"] and tree(plain)["Store"][2] == ["Storage"] and not (plain.root / "Tables/Shop").exists()
+    good(plain.run("validate"))
+    # 同じ場所での順番と、別の場所への移動
+    good(ops(plain, group("MoveGroup", "Store/Bag", before="Store/Goods")))
+    assert order()[2:] == ["Store", "Store/Bag", "Store/Goods", "Store/Goods/Used"]
+    good(ops(plain, group("MoveGroup", "Store/Goods", before="Enums/Sub", parent="Enums")))
+    assert order() == ["Enums", "Enums/Goods", "Enums/Goods/Used", "Enums/Sub", "Store", "Store/Bag"]
+    good(ops(plain, group("MoveGroup", "Enums/Goods", before=None, parent="")))
+    assert order() == ["Enums", "Enums/Sub", "Store", "Store/Bag", "Goods", "Goods/Used"] and tree(plain)["Goods/Used"][2] == ["Item"]
+    good(ops(plain, group("MoveGroup", "Enums", before="Goods"), group("MoveGroup", "Goods", before="Store")))
+    assert order() == ["Goods", "Goods/Used", "Store", "Store/Bag", "Enums", "Enums/Sub"]
+    good(plain.run("undo"))
+    good(ops(plain, group("RenameGroup", "Goods", to="New/Goods")))
+    assert order()[-3:] == ["New", "New/Goods", "New/Goods/Used"]
+    for _ in range(6):
+        good(plain.run("undo"))
+    assert every(plain) == before
+
+
+def test_wrong_nesting(plain):
+    good(ops(plain, *(group("CreateGroup", g) for g in ("A/B/C", "D/B", "E"))))
+    for item in (group("MoveGroup", "A", before=None, parent="A/B"), group("MoveGroup", "A", before=None, parent="a"), group("RenameGroup", "A", to="a/B/X"),
+                 group("MoveGroup", "A/B", before="E"), group("MoveGroup", "A", before="D/B"), group("MoveGroup", "E", before="D/B", parent="A"),
+                 *(group("CreateGroup", name) for name in ("A//X", "/X", "A/", "A/../X", "A/CON", "A/x:y", "A/.X"))):
+        assert failed(ops(plain, item)) == "INVALID_VALUE", item
+    assert failed(ops(plain, group("CreateGroup", "a/b"))) == "DUPLICATE_NAME"
+    assert failed(ops(plain, group("MoveGroup", "A/B", before=None, parent="D"))) == "DUPLICATE_NAME"
+    assert failed(ops(plain, group("MoveGroup", "A/B", before=None, parent="Z"))) == "UNKNOWN_GROUP"
+    # 表示名は、同じ場所の中だけで重ねられない
+    good(ops(plain, group("CreateGroup", "A/F", name="E"), group("CreateGroup", "D/F", name="E")))
+    assert failed(ops(plain, group("SetGroup", "A/B", values=dict(name="E")))) == "DUPLICATE_NAME"
+    assert failed(ops(plain, group("MoveGroup", "A/F", before=None, parent=""))) == "DUPLICATE_NAME"
+
+
+def test_delete_nested_groups(plain):
+    good(ops(plain, op("MoveTable", "Storage", folder="A/B/C"), op("MoveTable", "InitialMoney", folder="A"), group("CreateGroup", "AB")))
+    assert failed(ops(plain, group("DeleteGroup", "A"))) == "CONFIRMATION_REQUIRED"
+    # 中のグループだけを消すと、外側は残る
+    good(ops(plain, group("DeleteGroup", "A/B"), args=("--confirm",)))
+    assert list(tree(plain)) == ["", "A", "Enums", "AB"] and not (plain.root / "Tables/A/B").exists()
+    good(plain.run("undo"))
+    good(ops(plain, group("DeleteGroup", "A"), args=("--confirm",)))
+    assert list(tree(plain)) == ["", "Enums", "AB"] and not (plain.root / "Tables/A").exists()
+    assert "Storage" not in str(tree(plain)) and tree(plain)[""][2] == ["InventoryItem", "Item"]
+
+
+def test_old_nested_folders(plain):
+    """以前の版で作られた入れ子のフォルダは、外側のグループの中に示す。"""
     (plain.root / "Tables/Enums/Old").mkdir()
     (plain.root / "Tables/Storage.json").rename(plain.root / "Tables/Enums/Old/Storage.json")
     assert tree(plain)["Enums"][2] == ["ItemCategory"] and tree(plain)["Enums/Old"][2] == ["Storage"]

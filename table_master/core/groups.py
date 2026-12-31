@@ -1,7 +1,7 @@
 """テーブルのグループと並び順。documents/02-DataFormat.md 第 3 章に従う。
 
-グループは Tables/ の中のフォルダと同じもので、id はフォルダ名とする。入れ子にはしない。以前の版で作られた、入れ子の
-フォルダは、相対パスを id とする 1 つのグループとして扱う。設定は、管理ファイルの groups と tableOrder の形のまま、Catalog の layout に置く。どちらにも書かれていないフォルダと
+グループは Tables/ の中のフォルダと同じもので、id は Tables/ からの相対パスとする。グループの中にも、グループを置ける。
+設定は、管理ファイルの groups と tableOrder の形のまま、Catalog の layout に置く。どちらにも書かれていないフォルダと
 テーブルも、そのまま使える。
 """
 
@@ -39,7 +39,45 @@ def files(catalog):
 def known(catalog):
     """すべてのグループの id を、示す順に並べる。設定に書かれていないものは、id の順で後ろに置く。"""
     written = [g["id"] for g in catalog.layout["groups"]]
-    return written + sorted({of(file) for each in files(catalog).values() for file in each} - {"", *written}, key=str.lower)
+    return nest(written + sorted({of(file) for each in files(catalog).values() for file in each} - {"", *written}, key=str.lower))
+
+
+def parent(group):
+    """1 つ外側のグループの id。最も外側なら空。"""
+    return group.rpartition("/")[0]
+
+
+def leaf(group):
+    """グループ自身のフォルダ名。"""
+    return group.rpartition("/")[2]
+
+
+def join(outer, name):
+    return f"{outer}/{name}" if outer else name
+
+
+def under(group, outer):
+    """group が、outer と同じか、その中にあるか。"""
+    return not outer or group == outer or group.startswith(outer + "/")
+
+
+def nest(ids):
+    """外側のグループのすぐ後ろに、中のグループを並べる。同じ場所の中での前後は変えない。書かれていない外側のグループも加える。"""
+    children, seen = {}, set()
+
+    def add(group):
+        if group and group not in seen:
+            seen.add(group)
+            add(parent(group))
+            children.setdefault(parent(group), []).append(group)
+    for group in ids:
+        add(group)
+    result, waiting = [], children.get("", [])[::-1]
+    while waiting:
+        group = waiting.pop()
+        result.append(group)
+        waiting += children.get(group, [])[::-1]
+    return result
 
 
 def info(catalog, group):
@@ -54,7 +92,16 @@ def listed(catalog):
 
 def title(catalog, group):
     """画面に示す名前。"""
-    return info(catalog, group).get("name") or group
+    return info(catalog, group).get("name") or leaf(group)
+
+
+def path(catalog, group):
+    """外側のグループから順に並べた、画面に示す名前。"""
+    names = []
+    while group:
+        names.insert(0, title(catalog, group))
+        group = parent(group)
+    return " / ".join(names)
 
 
 def tables(catalog):
@@ -64,3 +111,16 @@ def tables(catalog):
     for name, found in sorted(files(catalog).items(), key=lambda item: (place.get(item[0], len(place)), item[0].lower())):
         result.setdefault(of(found[0]) if found else "", []).append(name)
     return result
+
+
+def inside(catalog, group):
+    """グループと、その中のグループに属するテーブルの名前。一覧に示す順に並べる。"""
+    members, inner = tables(catalog), {}
+    for each in known(catalog):
+        inner.setdefault(parent(each), []).append(each)
+
+    def visit(group):
+        for each in inner.get(group, ()):
+            yield from visit(each)
+        yield from members.get(group, ())
+    return list(visit(group))

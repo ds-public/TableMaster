@@ -55,6 +55,7 @@ class Window(QMainWindow):
     def __init__(self):
         super().__init__()
         self.session, self.view = None, dict(tabs=[], current=None, tables={})
+        self.taken = None  # コピーしたカラムの、テーブルとカラムの名前
         self.asking = False
         self.popup = None  # 開いている、システム行のポップアップ
         self.catalog = None  # 一覧に示している定義
@@ -202,10 +203,12 @@ class Window(QMainWindow):
         add(edit, "target", "参照先を開く", self.open_target, ["F12"], "選んでいるセルの値が指すレコードを、タブで開きます")
         add(edit, "uses", "参照元を表示する", self.list_uses, ["Shift+F12"], "選んでいる行のレコードを使っている、ほかのレコードを示します")
         add(column, "add_column", "カラムを追加…", self.add_column, (), "選んでいるカラムの次に加えます")
-        add(column, "copy_column", "カラムを複製…", self.copy_column, (), "設定と値を写したカラムを加えます")
-        add(column, "column_left", "左へ移す", lambda: self.move_column(-1), ["Alt+Left"], "カラムの順番を、1 つ前にします", True)
-        add(column, "column_right", "右へ移す", lambda: self.move_column(1), ["Alt+Right"], "カラムの順番を、1 つ後ろにします", True)
+        add(column, "take_column", "カラムをコピー", self.take_column, (), "「カラムを挿入」で加える、元のカラムにします")
+        add(column, "insert_column", "カラムを挿入…", self.insert_column, (), "コピーしたカラムの設定と値を写して、好きな場所に加えます。同じテーブルで、カラムをコピーした後に使えます")
+        add(column, "copy_column", "カラムを複製…", self.copy_column, (), "設定と値を写したカラムを、すぐ右に加えます")
         add(column, "delete_column", "カラムを削除", self.delete_column, (), "カラムと、その値を削除します")
+        add(column, "column_left", "左へ移動", lambda: self.move_column(-1), ["Alt+Left"], "カラムの順番を、1 つ前にします", True)
+        add(column, "column_right", "右へ移動", lambda: self.move_column(1), ["Alt+Right"], "カラムの順番を、1 つ後ろにします", True)
         column.addSeparator()
         for item, label in enumerate(LABELS):
             add(column, f"system{item}", f"{label}を設定…", lambda item=item: self.set_system(item), (), "システム行のセルの設定を開きます")
@@ -220,7 +223,7 @@ class Window(QMainWindow):
         add(group_menu, "set_group", "グループの設定…", lambda: self.set_group(self.chosen_group()), (), "左の一覧で選んでいるグループの、ID、表示名、説明を変えます")
         group_menu.addSeparator()
         add(group_menu, "delete_group", "グループを削除", lambda: self.delete_group(self.chosen_group()), (),
-            "左の一覧で選んでいるグループと、属するテーブルを消します。テーブルがあれば、先に確認します")
+            "左の一覧で選んでいるグループと、中のグループと、属するテーブルを消します。テーブルがあれば、先に確認します")
         group_menu.addSeparator()
         for text, tip, on in OPENING:
             add(group_menu, "open_groups" if on else "fold_groups", text, lambda on=on: self.tree.open_groups(on), (), tip)
@@ -423,7 +426,7 @@ class Window(QMainWindow):
         if self.session:
             self.remember()
             self.session.release()
-            self.session = None
+            self.session = self.taken = None
         self.tabs.blockSignals(True)
         for tab in self.pages():
             tab.deleteLater()
@@ -707,8 +710,8 @@ class Window(QMainWindow):
         menu.deleteLater()
 
     def members(self, group):
-        """グループに属するテーブルの名前を、示す順に並べる。"""
-        return groups.tables(self.session.catalog).get(group, [])
+        """グループと、その中のグループに属するテーブルの名前を、示す順に並べる。"""
+        return groups.inside(self.session.catalog, group)
 
     def open_group(self, group):
         """グループのテーブルを、すべてタブで開く。表は、前面に出すときに作る。"""
@@ -734,7 +737,7 @@ class Window(QMainWindow):
 
     def open_menu(self, point):
         if self.sheet and self.sheet.picked:
-            self.show_menu(("add_column", "copy_column", "column_left", "column_right", "delete_column", None, f"system{self.sheet.picked[0]}"), point)
+            self.show_menu(("add_column", "take_column", "insert_column", "copy_column", "delete_column", "column_left", "column_right", None, f"system{self.sheet.picked[0]}"), point)
         elif self.sheet and self.sheet.rows():
             self.update_status()
             menu = QMenu(self)
@@ -833,6 +836,8 @@ class Window(QMainWindow):
                 if tab.doc:
                     tab.doc.name = tab.name
         self.view["tables"] = {renamed.get(name, name): data for name, data in self.view["tables"].items()}
+        if self.taken:
+            self.taken = renamed.get(self.taken[0], self.taken[0]), self.taken[1]
 
     def changed_outside(self, exc):
         """ほかの処理がファイルを変えていた場合。未保存の変更がなければ、そのまま読み直す。上書きで保存したら真。"""
@@ -1287,6 +1292,31 @@ class Window(QMainWindow):
         if self.run_dialog(dialog):
             self.goto(tab.name, None, dialog.made)
 
+    def take_column(self):
+        """選んでいるカラムを、挿入の元にする。"""
+        if self.flush():
+            self.taken = self.tab.name, self.column().name
+            self.update_status()
+            self.notify(f"カラム「{self.column().name}」をコピーしました。「カラムを挿入」で、好きな場所に加えられます")
+
+    def taken_column(self):
+        """前面のテーブルでコピーしたカラム。なければ None。"""
+        table, name = self.taken or (None, None)
+        return self.tab.doc.table.column.get(name) if self.tab and self.tab.doc and self.tab.name == table else None
+
+    def follow_column(self, table, old, new):
+        """カラムの改名に、挿入の元を合わせる。"""
+        if self.taken == (table, old):
+            self.taken = table, new
+
+    def insert_column(self):
+        if not self.flush():
+            return
+        tab = self.tab
+        dialog = tables.InsertColumn(self, tab.doc.table, self.taken_column(), self.column().name)
+        if self.run_dialog(dialog):
+            self.goto(tab.name, None, dialog.made)
+
     def move_column(self, step):
         if not self.flush():
             return
@@ -1358,10 +1388,13 @@ class Window(QMainWindow):
         for key in ("open_groups", "fold_groups"):
             self.actions_[key].setEnabled(self.tree.has_groups())
 
-    def move_group(self, group, before):
+    def move_group(self, group, outer, before):
         """一覧でのドラッグ。"""
-        if self.session and self.flush() and self.apply([dict(op="MoveGroup", group=group, before=before)], "グループの移動"):
-            self.tree.setCurrentItem(self.tree.find(group=group))
+        opened = (item := self.tree.find(group=group)) and item.isExpanded()
+        if self.session and self.flush() and self.apply([dict(op="MoveGroup", group=group, parent=outer, before=before)], "グループの移動"):
+            item = self.tree.find(group=groups.join(outer, groups.leaf(group)))
+            self.tree.setCurrentItem(item)
+            item.setExpanded(opened)
 
     def rename_item(self, name, group, text):
         """一覧での、表示名の変更。空なら表示名を消す。"""
@@ -1369,9 +1402,9 @@ class Window(QMainWindow):
             change = dict(op="SetGroup", group=group) if name is None else dict(op="SetTable", table=name)
             self.apply([change | dict(values=dict(name=text or None))], "表示名の変更")
 
-    def new_group(self):
+    def new_group(self, outer=""):
         if self.flush():
-            self.run_dialog(tables.NewGroup(self))
+            self.run_dialog(tables.NewGroup(self, outer=outer))
 
     def set_group(self, group):
         if self.flush():
@@ -1409,18 +1442,19 @@ class Window(QMainWindow):
         else:
             create()
             menu.addSeparator()
-        add("グループを追加…", "テーブルを分けて置く、グループを加えます", self.new_group)
+        add("グループを追加…", "このグループの中に、グループを加えます" if place else "テーブルを分けて置く、グループを加えます", lambda: self.new_group(place))
         if group is not None:
-            add("グループを削除", "グループと、属するテーブルを消します。テーブルがあれば、先に確認します", lambda: self.delete_group(group))
+            add("グループを削除", "グループと、中のグループと、属するテーブルを消します。テーブルがあれば、先に確認します", lambda: self.delete_group(group))
             menu.addSeparator()
             create()
             names, opened = [name for name in self.members(group) if self.session.catalog.usable(name)], {tab.name for tab in self.pages()}
-            add("テーブルをすべて開く", "このグループのテーブルを、すべてタブで開きます", lambda: self.open_group(group), bool(set(names) - opened))
-            add("テーブルをすべて閉じる", "このグループのテーブルのタブを、すべて閉じます。未保存の変更があれば、テーブルごとに確認します",
+            add("テーブルをすべて開く", "このグループと、中のグループのテーブルを、すべてタブで開きます", lambda: self.open_group(group), bool(set(names) - opened))
+            add("テーブルをすべて閉じる", "このグループと、中のグループのテーブルのタブを、すべて閉じます。未保存の変更があれば、テーブルごとに確認します",
                 lambda: self.close_group(group), bool(set(names) & opened))
         menu.addSeparator()
         for text, tip, on in OPENING:
-            add(text, tip, lambda on=on: self.tree.open_groups(on), self.tree.has_groups())
+            tip = f"このグループと、中のすべてのグループを{'開きます' if on else 'たたみます'}" if group else tip
+            add(text, tip, lambda on=on: self.tree.open_groups(on, group or ""), self.tree.has_groups())
         attach(menu)
         return menu
 
@@ -1526,8 +1560,9 @@ class Window(QMainWindow):
             self.actions_[key].setEnabled(bool(grid))
         column = self.column()
         own = bool(column) and "definition" not in sheet.doc.table.data
-        for key in ("add_column", "copy_column", "column_left", "column_right", "delete_column"):
+        for key in ("add_column", "take_column", "copy_column", "column_left", "column_right", "delete_column"):
             self.actions_[key].setEnabled(own)
+        self.actions_["insert_column"].setEnabled(own and self.taken_column() is not None)
         for item in range(len(LABELS)):
             self.actions_[f"system{item}"].setEnabled(bool(column) and (item != 1 or bool(grid)))
         for key in ("new_table", "new_group", "export", "texts", "history", "recovery", "reload"):

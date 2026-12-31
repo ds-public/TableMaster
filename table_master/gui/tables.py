@@ -37,7 +37,7 @@ class Form(Dialog):
 
     def folders(self, value=""):
         """グループの ID。今あるものから選ぶか、新しい ID を書く。"""
-        box = QComboBox(editable=True, toolTip="グループの ID（フォルダ名）。空なら、どのグループにも入れません。新しい ID を書くと、グループを加えます")
+        box = QComboBox(editable=True, toolTip="グループの ID（フォルダ名）。空なら、どのグループにも入れません。新しい ID を書くと、グループを加えます。グループの中のグループは、/ で区切ります")
         box.addItems(["", *groups.known(self.catalog)])
         box.setCurrentText(value)
         return box
@@ -102,27 +102,29 @@ class NewTable(Form):
 class NewGroup(Form):
     title, accept_text, label = "グループを追加", "追加", "グループの追加"
 
-    def __init__(self, window, group=""):
-        self.group = group
+    def __init__(self, window, group="", outer=""):
+        """group は設定するグループ、outer は加える場所のグループ。"""
+        self.group, self.outer = group, groups.parent(group) if group else outer
         super().__init__(window)
 
     def build(self):
         info = groups.info(self.catalog, self.group)
-        self.name = QLineEdit(self.group, placeholderText="例: Enums",
+        self.name = QLineEdit(groups.leaf(self.group), placeholderText="例: Enums",
                               toolTip="グループの ID。Tables/ の中のフォルダ名になります")
+        choices = [g for g in groups.known(self.catalog) if not self.group or not groups.under(g, self.group)]
+        self.place = combo([("（なし）", ""), *((groups.path(self.catalog, g), g) for g in choices)], self.outer,
+                           "このグループを入れる、外側のグループ")
         self.shown = QLineEdit(info.get("name", ""), placeholderText="例: 列挙子", toolTip="一覧に示す名前。空なら、ID をそのまま示します")
         self.memo = Memo(info.get("memo", ""), "グループの説明。一覧でマウスを重ねると示します。改行は Alt+Enter で入れます")
-        for text, widget in (("ID", self.name), ("表示名", self.shown), ("説明", self.memo)):
+        for text, widget in (("ID", self.name), ("表示名", self.shown), ("説明", self.memo), ("外側のグループ", self.place)):
             self.form.addRow(text, widget)
 
     def read(self):
         """（id、表示名と説明）。空の項目は None とする。"""
-        return self.name.text().strip(), dict(name=self.shown.text().strip() or None, memo=self.memo.toPlainText().strip() or None)
+        return groups.join(self.place.currentData(), self.name.text().strip()), dict(name=self.shown.text().strip() or None, memo=self.memo.toPlainText().strip() or None)
 
     def problem(self):
-        group = self.read()[0]
-        # 以前の版で作られた、入れ子のフォルダの ID は、変えなければそのまま使える
-        if (group != self.group or not group) and not groups.FOLDER.fullmatch(group):
+        if not groups.FOLDER.fullmatch(self.name.text().strip()):
             return "ID は、フォルダに使える名前にしてください。\\ / : * ? \" < > | と、先頭と末尾の空白とピリオドは使えません"
         return ""
 
@@ -241,6 +243,13 @@ class TableSettings(Form):
         return items + ([dict(op="SetTable", table=name, values=values)] if values else [])
 
 
+def place_combo(table, after):
+    """カラムを加える場所。はじめは、after のすぐ後ろを選んでおく。"""
+    names = [c.name for c in table.columns]
+    start = names.index(after) + 1 if after in names else len(names)
+    return combo([*((f"{n} の前", n) for n in names), ("末尾", None)], names[start] if start < len(names) else None, "カラムを加える場所")
+
+
 class NewColumn(Form):
     title, accept_text, label = "カラムの追加", "追加", "カラムの追加"
     rule = NAMES
@@ -251,12 +260,10 @@ class NewColumn(Form):
         super().__init__(window)
 
     def build(self):
-        names = [c.name for c in self.table.columns]
         self.name = QLineEdit(maxLength=64, placeholderText="例: price", toolTip="コードで使う名前")
         self.shown = QLineEdit(placeholderText="例: 価格", toolTip="画面に示す名前。空なら、名前をそのまま示します")
         self.type = TypeForm(self.catalog, {})
-        start = names.index(self.after) + 1 if self.after in names else len(names)
-        self.before = combo([*((f"{n} の前", n) for n in names), ("末尾", None)], names[start] if start < len(names) else None, "カラムを加える場所")
+        self.before = place_combo(self.table, self.after)
         self.form.addRow("名前", self.name)
         self.form.addRow("表示名", self.shown)
         self.form.addRow(self.type)
@@ -289,20 +296,44 @@ class CopyColumn(Form):
         self.form.addRow("新しい名前", self.name)
         self.form.addRow("", self.only)
 
+    def place(self):
+        """すぐ後ろになるカラム。末尾なら None。"""
+        names = [c.name for c in self.table.columns]
+        return dict(zip(names, names[1:])).get(self.column.name)
+
     def operations(self):
-        self.made, names = self.name.text().strip(), [c.name for c in self.table.columns]
-        place = names.index(self.column.name) + 1
+        self.made, before = self.name.text().strip(), self.place()
         # 型が不明なカラムには値を書けないため、値を写してから不明にする
         source, lost = self.column.canonical(), self.column.lost
         source.pop("lostReference", None)
         item = dict(op="AddColumn", table=self.table.name, column=source | dict(name=self.made))
-        items, values = [item | (dict(before=names[place]) if place < len(names) else {})], {}
+        items, values = [item | (dict(before=before) if before else {})], {}
         if not self.only.isChecked():
             for number, row in enumerate(self.table.rows, 1):
                 if (value := row.get(self.column.name)) is not None:
                     values.setdefault(repr(value), (value, []))[1].append(number)
         return items + [dict(op="SetCells", table=self.table.name, rows=rows, values={self.made: value}) for value, rows in values.values()] + (
             [dict(op="SetColumn", table=self.table.name, name=self.made, values=dict(lostReference=lost))] if lost else [])
+
+
+class InsertColumn(CopyColumn):
+    """コピーしたカラムを、選んだ場所に加える。"""
+
+    title, accept_text, label = "カラムの挿入", "挿入", "カラムの挿入"
+
+    def __init__(self, window, table, column, after):
+        """after は、すぐ前になるカラム。None なら末尾に加える。"""
+        self.after = after
+        super().__init__(window, table, column)
+
+    def build(self):
+        super().build()
+        self.only.setText("設定だけを写す")
+        self.before = place_combo(self.table, self.after)
+        self.form.addRow("位置", self.before)
+
+    def place(self):
+        return self.before.currentData()
 
 
 class Places(Dialog):

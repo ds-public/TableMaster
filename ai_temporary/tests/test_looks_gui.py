@@ -274,7 +274,8 @@ def test_every_control_has_tips(drive, sandbox, tmp_path):  # noqa: F811
     table = session.catalog.tables["Item"]
     dialogs = [Export(window), History(window), Recovery(window), Texts(window, []), Arrange(window, s.doc, 0), Sequence(window, table.columns[0], 3),
                tables.NewTable(window), tables.CopyTable(window, table), tables.TableSettings(window, table), tables.NewColumn(window, table, None),
-               tables.CopyColumn(window, table, table.columns[0]), start.Start(start.existing(), window), start.NewProject(window, tmp_path)]
+               tables.CopyColumn(window, table, table.columns[0]), tables.InsertColumn(window, table, table.columns[0], None),
+               tables.NewGroup(window), start.Start(start.existing(), window), start.NewProject(window, tmp_path)]
     for dialog in dialogs:
         found, missing = bare(dialog)
         assert found and not missing, (type(dialog).__name__, missing)

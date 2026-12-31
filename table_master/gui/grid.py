@@ -650,7 +650,12 @@ class Grid(Sheet):
         if self.begin_hand(event):
             return
         x, y = event.position().toPoint().toTuple()
+        # 入力の確定で行が増えても、押した場所が変わらないように、先に調べる
+        adding = x < SIDE and self.adds(y) and not event.modifiers() & SHIFT
         if event.button() != Qt.MouseButton.LeftButton or not self.doc.cells or not self.commit():
+            return
+        if adding:
+            self.append_row()
             return
         border, extend = self.border(x, y), bool(event.modifiers() & SHIFT)
         outside = y >= self.y(self.rows()) or x >= self.x(self.columns())
@@ -672,6 +677,16 @@ class Grid(Sheet):
             self.press_cell(self.row_at(y), self.column_at(x), x, y, extend)
         self.place_editor()
         self.viewport().update()
+
+    def adds(self, y):
+        """新しいレコードのための、最後の行の範囲か。"""
+        return bool(self.doc.cells) and self.top <= y < self.y(self.rows()) and self.row_at(y) == len(self.doc.order)
+
+    def append_row(self):
+        """既定値だけの行を、最後に加える。"""
+        if self.add_rows([self.doc.following()], len(self.doc.table.rows) + 1, "行の追加") and self.y(self.rows()) > self.viewport().height():
+            # 続けて押せるように、最後の行を見せる
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() + 1)
 
     def press_right(self, x, y):
         """範囲の外を右クリックしたときは、先にそこを選ぶ。"""
@@ -818,7 +833,9 @@ class Grid(Sheet):
             row = self.row_at(y)
             if self.heading(row) is not None:
                 return "ここをクリックすると、次のラベルまでの行をたたむか、開きます" if x < FOLD else f"{self.row_label(row)}。次のラベルまでに、有効な行が {self.doc.amount(row)} 行あります"
-            if x >= NUMBER and row < len(self.doc.order) and self.doc.order[row] in self.doc.repeated:
+            if row >= len(self.doc.order):
+                return "ここをクリックすると、既定値の行を最後に加えます\nプライマリーキーが 1 ずつ増える連番なら、次の値を入れます"
+            if x >= NUMBER and self.doc.order[row] in self.doc.repeated:
                 return document.REPEATED
             return "有効なレコードだけを出力します" if x >= NUMBER else "選んだ行をドラッグすると、順番を変えます" if not self.doc.viewing else ""
         column = self.column_at(x)

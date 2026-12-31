@@ -127,24 +127,82 @@ def test_drag_tables(drive, sandbox, monkeypatch):  # noqa: F811
 
 
 def test_drag_groups(drive, sandbox, monkeypatch):  # noqa: F811
+    """グループの上端と下端では順番を変え、中ほどと、属するテーブルの上では、中へ入れる。"""
     d = drive(sandbox)
     d.window.apply([dict(op="CreateGroup", group=g) for g in ("A", "B")], "x")
     tree, order = d.window.tree, lambda: groups.known(d.window.session.catalog)
+    middle = lambda item: tree.visualItemRect(item).center()
+    find = lambda each: tree.find(group=each)
     assert order() == ["Enums", "A", "B"]
-    place = drag(d, None, spot(d, tree.find(group="Enums")), monkeypatch, "B")
-    assert place[1] == "Enums" and place[2].height() == 1 and order() == ["B", "Enums", "A"] and tree.currentItem() is tree.find(group="B")
-    # 属するテーブルの上は、そのグループの後ろになり、入れ子にはならない
-    drag(d, None, spot(d, tree.find("ItemCategory"), True), monkeypatch, "B")
-    assert order() == ["Enums", "B", "A"]
+    place = drag(d, None, spot(d, find("Enums")), monkeypatch, "B")
+    assert place[:2] == ("", "Enums") and place[2].height() == 1 and order() == ["B", "Enums", "A"] and tree.currentItem() is find("B")
     count = len(d.window.session.undo_stack)
-    for point in (spot(d, tree.find(group="B")), spot(d, tree.find(group="B"), True), spot(d, tree.find(group="A"))):
+    for point in (spot(d, find("B")), spot(d, find("B"), True), spot(d, find("Enums"))):
         drag(d, None, point, monkeypatch, "B")
-    assert len(d.window.session.undo_stack) == count and order() == ["Enums", "B", "A"]
-    # グループより下は、最後のグループの後ろとする
-    drag(d, None, spot(d, tree.find("Storage")), monkeypatch, "Enums")
-    assert order() == ["B", "A", "Enums"] and groups.tables(d.window.session.catalog)["Enums"] == ["ItemCategory"]
+    assert len(d.window.session.undo_stack) == count and order() == ["B", "Enums", "A"]
+    drag(d, None, spot(d, find("A"), True), monkeypatch, "B")
+    assert order() == ["Enums", "A", "B"]
+    # 中へ入れる
+    place = drag(d, None, middle(find("A")), monkeypatch, "B")
+    assert place[:2] == ("A", None) and place[2].height() > 1 and order() == ["Enums", "A", "A/B"] and tree.currentItem() is find("A/B")
+    assert find("A/B").parent() is find("A")
+    drag(d, None, middle(tree.find("ItemCategory")), monkeypatch, "A")
+    assert order() == ["Enums", "Enums/A", "Enums/A/B"]
+    # 開いているグループの下端では、中の先頭に入れる
+    d.window.apply([dict(op="CreateGroup", group="C")], "x")
+    place = drag(d, None, spot(d, find("Enums"), True), monkeypatch, "C")
+    assert place[:2] == ("Enums", "Enums/A") and order() == ["Enums", "Enums/C", "Enums/A", "Enums/A/B"]
+    # 自分と、自分の中には落とせない
+    tree.moving = None, "Enums/A"
+    assert tree.target(middle(find("Enums/A"))) is None and tree.target(middle(find("Enums/A/B"))) is None and tree.target(spot(d, find("Enums/A/B"))) is None
+    tree.moving = None
+    # グループより下は、最も外側の末尾とする
+    drag(d, None, spot(d, tree.find("Storage")), monkeypatch, "Enums/A")
+    assert order() == ["Enums", "Enums/C", "A", "A/B"] and groups.tables(d.window.session.catalog)["Enums"] == ["ItemCategory"]
     d.do("undo")
-    assert order() == ["Enums", "B", "A"]
+    assert order() == ["Enums", "Enums/C", "Enums/A", "Enums/A/B"]
+    # 中のグループにも、テーブルを落とせる
+    drag(d, "Storage", middle(find("Enums/A/B")), monkeypatch)
+    assert d.window.session.catalog.tables["Storage"].file == "Tables/Enums/A/B/Storage.json"
+
+
+def test_nested_groups_in_the_list(drive, sandbox):  # noqa: F811
+    d = drive(sandbox)
+    w, tree = d.window, d.window.tree
+    find = lambda each: tree.find(group=each)
+    form = do(d, find("Enums"), "グループを追加…", lambda f: (f.name.setText("Sub"), f.shown.setText("中")))
+    assert form.place.currentData() == "Enums" and find("Enums/Sub").parent() is find("Enums")
+    do(d, None, "グループを追加…", lambda f: (f.name.setText("Deep"), choose(f.place, "Enums/Sub")))
+    w.apply([dict(op="MoveTable", table="Storage", folder="Enums/Sub/Deep")], "x")
+    assert [each for each in lines(d) if "(" in each[1]][:4] == [(0, "Enums (2)"), (1, "中 (1)"), (2, "Deep (1)"), (3, tree.find("Storage").text(0))]
+    opened = lambda: [each for each in ("Enums", "Enums/Sub", "Enums/Sub/Deep", "Other") if find(each).isExpanded()]
+    w.apply([dict(op="CreateGroup", group="Other"), dict(op="MoveTable", table="Item", folder="Other")], "x")
+    menu(d, None)["すべて展開"].trigger()
+    assert len(opened()) == 4
+    # 選んだグループと、その中だけを開閉する
+    menu(d, find("Enums/Sub"))["すべて折畳"].trigger()
+    assert opened() == ["Enums", "Other"]
+    menu(d, find("Enums"))["すべて折畳"].trigger()
+    assert opened() == ["Other"]
+    menu(d, find("Enums"))["すべて展開"].trigger()
+    menu(d, find("Other"))["すべて折畳"].trigger()
+    assert opened() == ["Enums", "Enums/Sub", "Enums/Sub/Deep"]
+    # タブを選ぶと、外側のグループもすべて開く
+    menu(d, None)["すべて折畳"].trigger()
+    tree.point("Storage")
+    assert opened() == ["Enums", "Enums/Sub", "Enums/Sub/Deep"]
+    menu(d, find("Enums"))["テーブルをすべて開く"].trigger()
+    assert {tab.name for tab in w.pages()} == {"ItemCategory", "Storage"}
+    # 設定で外側のグループを変えると、中のグループも移る。自分の中は選べない
+    form = do(d, find("Enums/Sub"), "グループの設定…", lambda f: choose(f.place, "Other"))
+    assert [form.place.itemData(n) for n in range(form.place.count())] == ["", "Enums", "Other"]
+    assert find("Other/Sub/Deep") and w.session.catalog.tables["Storage"].file == "Tables/Other/Sub/Deep/Storage.json"
+    d.answers = [0]
+    menu(d, find("Other/Sub"))["グループを削除"].trigger()
+    assert "中の 1 個のグループ" in d.asked[-1][1] and not find("Other/Sub") and not tree.find("Storage")
+    d.do("undo")
+    d.do("save")
+    assert (sandbox.root / "Tables/Other/Sub/Deep/Storage.json").is_file()
 
 
 def click(d, item):

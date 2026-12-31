@@ -309,6 +309,7 @@ class NamePopup(Popup):
         name, items = self.name.text().strip(), self.set_column(dict(obsolete=self.obsolete.text().strip() or None))
         if name != self.column.name:
             self.tab.sheet.rename(self.column.name, name)
+            self.window_.follow_column(self.tab.name, self.column.name, name)
             items.append(dict(op="RenameColumn", table=self.table.name, name=self.column.name, to=name))
         return items
 

@@ -50,7 +50,7 @@
 					"id": {
 						"type": "string",
 						"minLength": 1,
-						"description": "Tables/ の中のフォルダ名"
+						"description": "Tables/ からの相対パス。入れ子は / で区切る"
 					},
 					"name": {
 						"type": "string",

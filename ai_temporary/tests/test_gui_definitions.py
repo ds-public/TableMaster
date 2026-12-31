@@ -103,6 +103,10 @@ def test_every_operation_has_a_counterpart(drive, sandbox, tmp_path):
     dialog(d, "add_column", lambda f: (f.name.setText("weight"), choose(f.type.kind, "float"), f.type.nullable.click()))
     assert d.sheet.doc.cells[d.sheet.info()][0].name == "weight"
     dialog(d, "copy_column", lambda f: None)
+    d.do("take_column")
+    dialog(d, "insert_column", lambda f: None)
+    d.do("delete_column")
+    d.sheet.select(1, d.column("weight2"))
     d.do("column_left")
     d.do("delete_column")
     d.sheet.select(1, d.column("name"))
@@ -135,7 +139,7 @@ def test_every_operation_has_a_counterpart(drive, sandbox, tmp_path):
     for group in ("Kinds", "Enums"):
         w.actions_["set_group"] = next(a for a in w.tree_menu(w.tree.find(group=group)).actions() if a.text() == "グループの設定…")
         dialog(d, "set_group", lambda f: (f.name.setText(f.group + "2"), f.memo.setPlainText("説明")))
-    w.move_group("Kinds2", "Enums2")
+    w.move_group("Kinds2", "", "Enums2")
     w.delete_group("Kinds2")
     used = {item["op"] for item in items}
     assert used == OPERATIONS.keys() - {"ChangeKey"}

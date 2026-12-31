@@ -22,6 +22,7 @@ SPLIT = {
     "test_environment.py": ("wrapper", "not wrapper"),
     "test_gui_definitions.py": ("kept or every or popup", "not (kept or every or popup)"),
     "test_gui_sharing.py": ("choices or way_back or outside", "not (choices or way_back or outside)"),
+    "test_groups.py": ("nest", "not nest and (titles or move or old or undo or save)", "not (nest or titles or move or old or undo or save)"),
     "test_gui.py": ("copy or row or same or typing", "not (copy or row or same or typing)"),
 }
 

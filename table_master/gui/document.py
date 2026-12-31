@@ -408,6 +408,21 @@ class Document:
         """レコードを加える操作。キーが重なるレコードも加え、直すまで無効として扱う。"""
         return dict(op="PutRows", table=self.name, mode="insert", rows=rows, allowDuplicates=True, **({} if before is None else dict(before=before)))
 
+    def following(self):
+        """最後に加えるレコード。プライマリーキーが 1 ずつ増える連番なら次の値を入れ、ほかは既定値を使うように空欄とする。"""
+        table, result = self.table, {}
+        for name in table.primary.columns if table.primary else ():
+            column = table.column[name]
+            if column.type not in types.INTEGERS or column.reference or column.lost:
+                continue
+            values = [records.effective(column, row) for row in table.rows if LABEL not in row]
+            if len(values) < 2 or None in values or any(b - a != 1 for a, b in zip(values, values[1:])):
+                continue
+            high = column.range[1] if column.range and column.range[1] is not None else types.INTEGERS[column.type][1]
+            if values[-1] < min(high, types.INTEGERS[column.type][1]):
+                result[name] = values[-1] + 1
+        return result
+
     def rows_op(self, name, places, **options):
         return [dict(op=name, table=self.name, rows=[self.number(p) for p in places if p < len(self.order)], **options)]
 

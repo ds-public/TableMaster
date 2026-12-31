@@ -266,7 +266,7 @@
 				},
 				"group": {
 					"type": "string",
-					"description": "グループの id。Tables/ の中のフォルダ名"
+					"description": "グループの id。Tables/ からの相対パス"
 				},
 				"name": {
 					"type": "string",
@@ -291,7 +291,7 @@
 				},
 				"group": {
 					"type": "string",
-					"description": "グループの id。Tables/ の中のフォルダ名"
+					"description": "グループの id。Tables/ からの相対パス"
 				},
 				"values": {
 					"type": "object",
@@ -331,11 +331,11 @@
 				},
 				"group": {
 					"type": "string",
-					"description": "グループの id。Tables/ の中のフォルダ名"
+					"description": "グループの id。Tables/ からの相対パス"
 				},
 				"to": {
 					"type": "string",
-					"description": "グループの id。Tables/ の中のフォルダ名"
+					"description": "グループの id。Tables/ からの相対パス"
 				}
 			},
 			"required": [
@@ -353,7 +353,7 @@
 				},
 				"group": {
 					"type": "string",
-					"description": "グループの id。Tables/ の中のフォルダ名"
+					"description": "グループの id。Tables/ からの相対パス"
 				},
 				"before": {
 					"type": [
@@ -361,6 +361,10 @@
 						"null"
 					],
 					"description": "すぐ後ろになるグループの id。null は末尾"
+				},
+				"parent": {
+					"type": "string",
+					"description": "移す先の外側のグループの id。空なら、最も外側。省くと、今と同じ場所"
 				}
 			},
 			"required": [
@@ -378,7 +382,7 @@
 				},
 				"group": {
 					"type": "string",
-					"description": "グループの id。Tables/ の中のフォルダ名"
+					"description": "グループの id。Tables/ からの相対パス"
 				}
 			},
 			"required": [

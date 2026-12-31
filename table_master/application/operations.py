@@ -77,11 +77,10 @@ def settle(edit, group):
             known.setdefault(file.removeprefix(TABLES).lstrip("/").lower(), file.removeprefix(TABLES).lstrip("/"))
     if group and group.lower() in known:
         return known[group.lower()]
-    if "/" in group:
-        raise wrong(f"グループの中に、グループは作れません。{group}", value=group)
-    if not groups.FOLDER.fullmatch(group) or group.partition(".")[0].lower() in RESERVED:
+    name = groups.leaf(group)
+    if not groups.FOLDER.fullmatch(name) or name.partition(".")[0].lower() in RESERVED:
         raise wrong(f"グループの id は、フォルダに使える名前にしてください。{group}", value=group)
-    return group
+    return groups.join(settle(edit, groups.parent(group)), name) if "/" in group else name
 
 
 def distinct(edit, table):
@@ -180,9 +179,9 @@ def fresh_group(edit, group):
 
 
 def distinct_group(edit, group):
-    """表示名が、ほかのグループと重ならないことを確かめる。"""
+    """表示名が、同じ場所にあるほかのグループと重ならないことを確かめる。"""
     title = groups.title(edit.catalog, group)
-    if other := next((g for g in groups.known(edit.catalog) if g != group and groups.title(edit.catalog, g) == title), None):
+    if other := next((g for g in groups.known(edit.catalog) if g != group and groups.parent(g) == groups.parent(group) and groups.title(edit.catalog, g) == title), None):
         raise Problem("DUPLICATE_NAME", f"表示名「{title}」は、グループ {other} が使っています。", value=title)
 
 
@@ -202,43 +201,64 @@ def set_group(edit, group, values):
 
 
 def rename_group(edit, group, to):
-    """グループの id を変え、属するテーブルも移す。"""
+    """グループの id を変え、中のグループと、属するテーブルも移す。"""
     group = existing(edit, group)
     if to.lower() == group.lower():
         raise wrong("大文字と小文字だけが違う id には変えられません。" if to != group else "今の id と同じです。", value=to)
-    to, names = fresh_group(edit, to), groups.tables(edit.catalog).get(group, [])
+    if groups.under(to.lower(), group.lower()):
+        raise wrong("グループを、そのグループ自身の中には移せません。", value=to)
+    to, names = fresh_group(edit, to), groups.inside(edit.catalog, group)
     if bad := next((n for n in names if n not in edit.catalog.tables), None):
         raise Problem("INVALID_DEFINITION", f"{bad} の定義を読めないため、グループを移せません。", table=bad)
-    items = [g | dict(id=to) if g["id"] == group else g for g in groups.listed(edit.catalog)]
+    moved = lambda each: to + each[len(group):] if groups.under(each, group) else each
+    items = [g | dict(id=moved(g["id"])) for g in groups.listed(edit.catalog)]
     if names:
-        edit.redefine(edit.heads() | {n: (f"{TABLES}/{to}/{n}.json", edit.catalog.tables[n].data) for n in names})
-    edit.arrange_layout(groups=items)
-    if not groups.info(edit.catalog, to).get("name"):
+        tables = {n: edit.catalog.tables[n] for n in names}
+        edit.redefine(edit.heads() | {n: (f"{TABLES}/{moved(folder_of(t))}/{n}.json", t.data) for n, t in tables.items()})
+    arrange_groups(edit, items)
+    if not groups.info(edit.catalog, to).get("name") or groups.parent(to) != groups.parent(group):
         distinct_group(edit, to)
 
 
-def move_group(edit, group, before):
-    """グループの順番を変える。"""
+def arrange_groups(edit, items):
+    """グループの設定を、外側から内側の順に並べて入れ替える。"""
+    found = {g["id"]: g for g in items}
+    edit.arrange_layout(groups=[found.get(each, dict(id=each)) for each in groups.nest(found)])
+
+
+def move_group(edit, group, before, parent=LATER):
+    """グループの順番を変える。parent があれば、そのグループの中へ移す。"""
     group = existing(edit, group)
     before = None if before is None else existing(edit, before)
     if before == group:
         raise wrong("before には、ほかのグループを指定してください。", value=before)
+    outer = groups.parent(group) if parent is LATER else existing(edit, parent) if parent else ""
+    if before is not None and groups.parent(before) != outer:
+        raise wrong(f"{before} は、移す先にあるほかのグループではありません。", value=before)
+    if outer != groups.parent(group):
+        to = groups.join(outer, groups.leaf(group))
+        rename_group(edit, group, to)
+        group = to
     now = groups.listed(edit.catalog)
-    items = [g for g in now if g["id"] != group]
+    # 中のグループも、一緒に動かす
+    items = [g for g in now if not groups.under(g["id"], group)]
     place = len(items) if before is None else [g["id"] for g in items].index(before)
-    items.insert(place, groups.info(edit.catalog, group))
-    if items != now:
-        edit.arrange_layout(groups=items)
+    items[place:place] = [g for g in now if groups.under(g["id"], group)]
+    if groups.nest(g["id"] for g in items) != [g["id"] for g in now]:
+        arrange_groups(edit, items)
 
 
 def delete_group(edit, group):
-    """グループと、属するテーブルを消す。"""
+    """グループと、中のグループと、属するテーブルを消す。"""
     group = existing(edit, group)
-    names = groups.tables(edit.catalog).get(group, [])
+    names, before = groups.inside(edit.catalog, group), groups.listed(edit.catalog)
+    inner = sum(groups.under(g["id"], group) for g in before) - 1
     if names:
-        edit.confirm(f"グループ「{groups.title(edit.catalog, group)}」と、属する {len(names)} 個のテーブルを削除します。", value=group)
+        also = f"、中の {inner} 個のグループ" if inner else ""
+        edit.confirm(f"グループ「{groups.path(edit.catalog, group)}」と{also}、属する {len(names)} 個のテーブルを削除します。", value=group)
         edit.remove(*names)
-    edit.arrange_layout(groups=[g for g in edit.catalog.layout["groups"] if g["id"] != group])
+    edit.arrange_layout(groups=[g for g in edit.catalog.layout["groups"] if not groups.under(g["id"], group)])
+    edit.keep_group([g for g in before if not groups.under(g["id"], group)])
 
 
 def merged(data, values):

@@ -81,7 +81,7 @@ class Rename(QStyledItemDelegate):
 
     def createEditor(self, parent, option, index):
         # 行の高さに収まるように、余白を減らす
-        return QLineEdit(parent, styleSheet="padding:0 2px; border-radius:0;", placeholderText=index.data(NAME) or index.data(GROUP), toolTip="表示名。空にすると、ID を示します。Esc で取り消します")
+        return QLineEdit(parent, styleSheet="padding:0 2px; border-radius:0;", placeholderText=index.data(NAME) or groups.leaf(index.data(GROUP)), toolTip="表示名。空にすると、ID を示します。Esc で取り消します")
 
     def setEditorData(self, editor, index):
         editor.setText(index.data(TITLE) or "")
@@ -95,7 +95,7 @@ class Rename(QStyledItemDelegate):
 
 class Tree(QTreeWidget):
     dropped = Signal(str, str, object)  # 動かすテーブルと、移す先のグループと、すぐ後ろになるテーブル。末尾なら None
-    group_dropped = Signal(str, object)  # 動かすグループと、すぐ後ろになるグループ。末尾なら None
+    group_dropped = Signal(str, str, object)  # 動かすグループと、移す先の外側のグループと、すぐ後ろになるグループ。末尾なら None
     renamed = Signal(object, object, str)  # テーブルの名前か、グループの id と、新しい表示名
 
     def __init__(self):
@@ -129,8 +129,14 @@ class Tree(QTreeWidget):
         if not catalog:
             return
         places, members = {"": self.invisibleRootItem()}, groups.tables(catalog)
+        amount = {}
+        for group, names in members.items():
+            # 外側のグループにも数える
+            while group:
+                amount[group] = amount.get(group, 0) + len(names)
+                group = groups.parent(group)
         for group in groups.known(catalog):
-            item = places[group] = QTreeWidgetItem(self, [f"{groups.title(catalog, group)} ({len(members.get(group, ()))})"])
+            item = places[group] = QTreeWidgetItem(places[groups.parent(group)], [f"{groups.title(catalog, group)} ({amount.get(group, 0)})"])
             item.setData(0, GROUP, group)
             item.setIcon(0, self.icons["folder"])
             item.setData(0, TITLE, groups.info(catalog, group).get("name"))
@@ -153,20 +159,29 @@ class Tree(QTreeWidget):
     def has_groups(self):
         return any(item.data(0, GROUP) is not None for item in self.each())
 
-    def open_groups(self, on):
-        """すべてのグループを、開くか、たたむ。"""
+    def open_groups(self, on, group=""):
+        """group と、その中のすべてのグループを、開くか、たたむ。空なら、すべてのグループとする。"""
         self.waiting.stop()
         for item in self.each():
-            if item.data(0, GROUP) is not None:
+            if item.data(0, GROUP) is not None and groups.under(item.data(0, GROUP), group):
                 item.setExpanded(on)
-        if on and self.currentItem():
+        if on and self.currentItem() and self.reachable(self.currentItem()):
             self.scrollToItem(self.currentItem())
+
+    @staticmethod
+    def reachable(item):
+        """外側のグループが、すべて開いているか。"""
+        while item := item.parent():
+            if not item.isExpanded():
+                return False
+        return True
 
     def point(self, name):
         """テーブルを選び、見えるようにする。たたんだグループは開く。"""
         if item := self.find(name):
-            if item.parent():
-                item.parent().setExpanded(True)
+            outer = item
+            while outer := outer.parent():
+                outer.setExpanded(True)
             self.setCurrentItem(item)
             self.scrollToItem(item)
 
@@ -175,7 +190,7 @@ class Tree(QTreeWidget):
         item = self.currentItem()
         if item and item.data(0, NAME) != name:
             item = self.find(name)
-            if item and item.parent() and not item.parent().isExpanded():
+            if item and not self.reachable(item):
                 item = None
             self.setCurrentItem(item)
             if item is None:
@@ -283,20 +298,52 @@ class Tree(QTreeWidget):
     # ---- ドラッグ
 
     def target(self, point):
-        """落とす場所。"""
+        """落とす場所。落とせなければ None。"""
         return self.group_target(point) if self.moving and self.moving[1] is not None else self.table_target(point)
 
     def group_target(self, point):
-        """グループは、ほかのグループの前か後ろだけに落とせる。属するテーブルの上も、そのグループの範囲とする。"""
-        items = [item for n in range(self.topLevelItemCount()) if (item := self.topLevelItem(n)).data(0, GROUP) is not None and not item.isHidden()]
-        last = QRect()
-        for item in items:
-            box = self.visualItemRect(item)
-            ends = [self.visualItemRect(item.child(n)) for n in range(item.childCount()) if not item.child(n).isHidden()] if item.isExpanded() else []
-            last = QRect(box.left(), box.top(), box.width(), (ends[-1] if ends else box).bottom() - box.top() + 1)
-            if point.y() <= last.center().y() and item.data(0, GROUP) != self.moving[1]:
-                return "", item.data(0, GROUP), QRect(box.left(), box.top(), box.width(), 1)
-        return "", None, QRect(last.left(), last.bottom(), last.width(), 1)
+        """グループの上端はその前、下端はその後ろ、中ほどはその中とする。属するテーブルの上は、そのグループの中とする。"""
+        moving, item = self.moving[1], self.itemAt(point)
+        group = self.group_of(item)
+        if not group:
+            # 最も外側の末尾。最後のグループの範囲の下に示す
+            items = [each for each in self.inner(None) if not each.isHidden()]
+            last = self.visualItemRect(self.bottom(items[-1])) if items else QRect()
+            return "", None, QRect(0, last.bottom(), self.viewport().width(), 1)
+        owner = item if item.data(0, GROUP) is not None else item.parent()
+        box = self.visualItemRect(owner)
+        edge = max(3, box.height() // 4)
+        if owner is item and point.y() < box.top() + edge:
+            place = groups.parent(group), group, QRect(box.left(), box.top(), box.width(), 1)
+        elif owner is item and point.y() > box.bottom() - edge:
+            inner = self.inner(owner) if owner.isExpanded() else []
+            if inner:
+                place = group, inner[0].data(0, GROUP), QRect(box.left() + self.indentation(), box.bottom(), box.width() - self.indentation(), 1)
+            else:
+                place = groups.parent(group), self.after(owner), QRect(box.left(), box.bottom(), box.width(), 1)
+        else:
+            place = group, None, box
+        outer, before, mark = place
+        if groups.under(outer, moving):
+            return None
+        return outer, self.after(self.find(group=moving)) if before == moving else before, mark
+
+    def inner(self, item):
+        """すぐ中にあるグループの項目。"""
+        item = item or self.invisibleRootItem()
+        return [child for n in range(item.childCount()) if (child := item.child(n)).data(0, GROUP) is not None]
+
+    def after(self, item):
+        """同じ場所で、すぐ後ろにあるグループの id。動かしているグループは飛ばす。"""
+        items = [each.data(0, GROUP) for each in self.inner(item.parent())]
+        rest = [each for each in items[items.index(item.data(0, GROUP)) + 1:] if each != self.moving[1]]
+        return rest[0] if rest else None
+
+    def bottom(self, item):
+        """開いている範囲の、いちばん下の項目。"""
+        while item.isExpanded() and (seen := [item.child(n) for n in range(item.childCount()) if not item.child(n).isHidden()]):
+            item = seen[-1]
+        return item
 
     def table_target(self, point):
         item = self.itemAt(point)
@@ -335,8 +382,9 @@ class Tree(QTreeWidget):
     def dragMoveEvent(self, event):
         # 端での自動スクロールは、Qt に任せる
         super().dragMoveEvent(event)
-        event.setAccepted(self.moving is not None)
-        self.show_place(self.target(event.position().toPoint()) if self.moving else None)
+        place = self.target(event.position().toPoint()) if self.moving else None
+        event.setAccepted(place is not None)
+        self.show_place(place)
 
     def dragLeaveEvent(self, event):
         super().dragLeaveEvent(event)
@@ -344,12 +392,12 @@ class Tree(QTreeWidget):
 
     def dropEvent(self, event):
         """項目は動かさず、操作列を適用してから一覧を作り直す。"""
-        if self.moving:
-            group, before, _ = self.target(event.position().toPoint())
+        if self.moving and (place := self.target(event.position().toPoint())):
+            group, before, _ = place
             if self.moving[1] is None:
                 self.dropped.emit(self.moving[0], group, before)
             else:
-                self.group_dropped.emit(self.moving[1], before)
+                self.group_dropped.emit(self.moving[1], group, before)
         # Qt に、元の項目を消させない
         event.setDropAction(Qt.DropAction.IgnoreAction)
         event.accept()
