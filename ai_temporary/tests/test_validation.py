@@ -28,7 +28,7 @@ def expect(sandbox, found, *, export_error):
 def test_levels_match_the_document():
     text = (ROOT / "documents/01-Specification.md").read_text("utf-8").split("## 9.")[1].split("## 10.")[0]
     levels = {code: (save, export) for code, save, export in re.findall(r"^\| `([A-Z_]+)` \|.*\| (\S+) \| (\S+) \|$", text, re.M)}
-    assert len(levels) == 17
+    assert len(levels) == 18
     for code, (save, export) in levels.items():
         kind = ("エラー", "エラー") if code in validation.ALWAYS else ("警告", "警告") if code in validation.NEVER else ("警告", "エラー")
         assert (save, export) == kind, code

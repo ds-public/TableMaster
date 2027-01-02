@@ -26,7 +26,7 @@ def test_sample_contents():
     project = Project(SAMPLE)
     tables = project.catalog.tables
     project.load(*tables)
-    assert any(t.constants for t in tables.values()) and any(t.single for t in tables.values())
+    assert {(t.kind, t.single) for t in tables.values()} >= {("enum", False), ("type", False), ("readOnly", False), ("readOnly", True), ("readWrite", False), ("readWrite", True)}
     assert any(t.source is not t and t.source for t in tables.values())
     columns = [(t.name, c) for t in tables.values() for c in t.columns]
     assert any(c.length for _, c in columns) and any(c.reference and c.reference["table"] == name for name, c in columns)

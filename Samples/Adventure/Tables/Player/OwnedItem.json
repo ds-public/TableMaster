@@ -1,0 +1,17 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"name": "所持アイテム",
+	"memo": "持ち物と倉庫に共通の型",
+	"kind": "type",
+	"columns": [
+		{ "name": "player_id", "type": "long", "displayName": "プレイヤー" },
+		{ "name": "item_id", "reference": { "table": "Item", "column": "id", "display": "name" }, "displayName": "アイテム" },
+		{ "name": "count", "type": "int", "range": [ 0, 999 ], "default": 1, "displayName": "個数" }
+	],
+	"primaryKey": { "columns": [ "player_id", "item_id" ] },
+	"secondaryKeys": [
+		{ "name": "by_item", "columns": [ "item_id" ] }
+	],
+	"rows": []
+}

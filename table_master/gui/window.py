@@ -1554,10 +1554,14 @@ class Window(QMainWindow):
     def update_status(self):
         session, sheet = self.session, self.sheet
         grid = sheet if isinstance(sheet, Grid) else None
+        filled = bool(sheet) and not sheet.valueless
         for key in ("cut", "copy", "paste", "clear", "fill_down", "sequence", "find", "replace"):
-            self.actions_[key].setEnabled(bool(sheet))
-        for key in ("insert_rows", "insert_copied", "duplicate_rows", "insert_label", "delete_rows", "fold", "hide", "stripe", "freeze"):
-            self.actions_[key].setEnabled(bool(grid))
+            self.actions_[key].setEnabled(filled)
+        for key in ("insert_rows", "insert_copied", "duplicate_rows", "insert_label", "hide", "stripe", "freeze"):
+            self.actions_[key].setEnabled(bool(grid) and filled)
+        # 直接書かれた行が残っていれば、消せるようにする
+        self.actions_["delete_rows"].setEnabled(bool(grid and grid.rows()))
+        self.actions_["fold"].setEnabled(bool(grid))
         column = self.column()
         own = bool(column) and "definition" not in sheet.doc.table.data
         for key in ("add_column", "take_column", "copy_column", "column_left", "column_right", "delete_column"):

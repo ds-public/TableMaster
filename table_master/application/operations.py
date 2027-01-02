@@ -7,7 +7,7 @@ from ..adapters.project import TABLES
 from ..core import groups, records, selection, types
 from ..core.forms import DISABLED, DUPLICATE, LABEL
 from ..core.problem import Problem, Problems
-from ..core.tables import NAME, RESERVED, SHARED
+from ..core.tables import NAME, RESERVED, SHARED, TYPE
 
 
 
@@ -101,6 +101,8 @@ def create_table(edit, table, data, folder=""):
     if not isinstance(rows, list):
         raise wrong("rows は、レコードの配列にしてください。", table=table)
     edit.create(table, file, edit.checked(table, dict(type="Table", formatVersion=1) | data), rows)
+    if rows:
+        fillable(edit.catalog.tables[table])
     distinct(edit, table)
 
 
@@ -268,13 +270,23 @@ def merged(data, values):
 
 def set_table(edit, table, values):
     source = edit.known(table)
-    data = dict(source.data)
+    data, values = dict(source.data), dict(values)
+    # 列挙子かどうかは constants で決まるため、ほかの種類とは、どちらか一方だけを持つ
+    shared = edit.catalog.tables.get(values.get("definition"))
+    if values.get("constants") is not None or shared and shared.constants:
+        values.setdefault("kind", None)
+    elif values.get("kind") is not None:
+        values.setdefault("constants", None)
     if "definition" in data and "definition" in values and values["definition"] is None and source.source:
         # 共有をやめたら、共有元の定義を複製して持つ
         data |= {k: copy.deepcopy(source.source.data[k]) for k in SHARED if k in source.source.data}
     elif values.get("definition") is not None:
         data = {k: v for k, v in data.items() if k not in SHARED}
-    edit.define(table, merged(data, values))
+    data = merged(data, values)
+    if data.get("kind") == TYPE and source.kind != TYPE and edit.catalog.usable(table) and (count := len(records.data(edit.table(table).rows))):
+        edit.confirm(f"型だけを定義するテーブルは値を持たないため、{table} の {count} 件を削除します。", table=table, value=TYPE)
+        edit.delete_rows(source, range(len(source.rows)))
+    edit.define(table, data)
     if edit.catalog.tables[table].title != source.title:
         distinct(edit, table)
 
@@ -410,6 +422,12 @@ def set_secondary_key(edit, table, name, key, to=None):
 # ---- レコード
 
 
+def fillable(table):
+    """レコードを持てる種類であることを確かめる。"""
+    if table.kind == TYPE:
+        raise wrong(f"{table.name} は、型だけを定義するテーブルです。レコードは加えられません。", table=table.name)
+
+
 def put_rows(edit, table, rows, mode="upsert", before=None, allowDuplicates=False):
     """allowDuplicates では、キーが重なるレコードも加え、直すまで無効として扱う。"""
     table = edit.table(table)
@@ -417,6 +435,8 @@ def put_rows(edit, table, rows, mode="upsert", before=None, allowDuplicates=Fals
         raise wrong("allowDuplicates は、insert だけで使えます。")
     if mode == "replace" and before is not None:
         raise wrong("replace では、before を指定できません。")
+    if rows:
+        fillable(table)
     problems = []
     items = records.read(table, rows, problems.append)
     if problems:

@@ -4,15 +4,15 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
 from ..core import groups, types
-from ..core.tables import NAME
-from .forms import TypeForm, combo, targets, titled
+from ..core.tables import ENUM, NAME, READ_ONLY, TYPE
+from .forms import KINDS, TypeForm, combo, fill, targets, titled
 from .panels import buttons
 from .system import NAMES, Memo, difference
 from .tips import about, Dialog
 
 IDS = "ID は、英字で始まる半角英数字と _ の 64 文字以内にしてください"
-MULTIPLE, CONSTANTS, SINGLE, SHARING = "複数の行", "列挙子（定数として出力）", "1 行だけ", "ほかのテーブルと同じ定義"
-ENUM = dict(constants=dict(name="name", value="value"),
+ROW_MODES = [("複数の行", None), ("1 行だけ", "single")]
+ENUM_DATA = dict(constants=dict(name="name", value="value"),
             columns=[dict(name="value", type="int", displayName="値"), dict(name="name", type="string", displayName="名前"),
                      dict(name="label", type="string", nullable=True, displayName="表示名", target="none")],
             primaryKey=dict(columns=["value"]), secondaryKeys=[dict(name="by_name", columns=["name"], unique=True)])
@@ -57,7 +57,57 @@ class Form(Dialog):
         self.notice.setText(text)
 
 
-class NewTable(Form):
+def written(kind):
+    """ファイルに書く種類。既定の種類と、constants で決まる列挙子は書かない。"""
+    return None if kind in (ENUM, READ_ONLY) else kind
+
+
+class TableForm(Form):
+    """テーブルの種類と行数と、定義の共有元の関わりを扱う。"""
+
+    def kind_fields(self, kind, single):
+        self.kind = combo((), None, "")
+        about(self.kind, "テーブルの使い方。コードの作られ方が変わります\n・定数（列挙子）: 名前と番号の一覧\n・型だけを定義: 汎用のデータの型。値の行を持ちません\n"
+                         "・読み出し専用: ゲーム中に変わらないデータ。1 行だけなら、定数の定義に使います\n・読み書き可能: ゲーム中に変わるデータ。行は初期値です")
+        self.mode = combo(ROW_MODES, "single" if single else None)
+        about(self.mode, "1 行だけのテーブルは、設定値などを縦に並べて編集します")
+        self.picked = kind, "single" if single else None  # 共有元や列挙子に合わせる前に、選んでいた種類と行数
+
+    def base(self):
+        """種類と行数を決める共有元。なければ None。"""
+        return self.catalog.tables.get(self.source.currentData())
+
+    def sync_kind(self):
+        """選べる種類と行数を、定義の共有元に合わせる。"""
+        base, (kind, mode) = self.base(), self.picked
+        enum = bool(base and base.constants)
+        names = [ENUM] if enum else [k for k in KINDS if not base or k != ENUM]
+        fill(self.kind, [(KINDS[k], k) for k in names], ENUM if enum else kind if kind in names else READ_ONLY)
+        self.kind.setEnabled(not enum)
+        chosen = self.kind.currentData()
+        fill(self.mode, ROW_MODES, ("single" if base.single else None) if base else None if chosen == ENUM else mode)
+        self.mode.setEnabled(not base and chosen != ENUM)
+        self.mode.setToolTip("定義の共有元の設定に従います" if base else "定数（列挙子）のテーブルは、複数の行だけです" if chosen == ENUM else "")
+
+    def pick_kind(self):
+        self.picked = self.kind.currentData(), self.picked[1]
+        self.sync()
+
+    def pick_mode(self):
+        self.picked = self.picked[0], self.mode.currentData()
+        self.sync()
+
+    def watch(self):
+        self.kind.currentIndexChanged.connect(self.pick_kind)
+        self.mode.currentIndexChanged.connect(self.pick_mode)
+        self.source.currentIndexChanged.connect(self.sync)
+        self.sync()
+
+    def sync(self):
+        self.sync_kind()
+
+
+class NewTable(TableForm):
     title, accept_text, label = "テーブルを追加", "追加", "テーブルの追加"
 
     def __init__(self, window, folder=""):
@@ -68,32 +118,25 @@ class NewTable(Form):
         self.name = QLineEdit(maxLength=64, placeholderText="例: Item", toolTip="ID。英字で始まる半角英数字と _ で書きます。ファイル名と、コードの中の名前になります")
         self.shown = QLineEdit(placeholderText="例: アイテム", toolTip="画面に示す名前。空なら、ID をそのまま示します")
         self.folder = self.folders(self.place)
-        self.kind = combo([(k, k) for k in (MULTIPLE, CONSTANTS, SINGLE, SHARING)], None, "テーブルの使い方。はじめに用意するカラムが変わります")
+        self.kind_fields(READ_ONLY, False)
         sources = [t for t in self.catalog.tables.values() if self.catalog.usable(t.name) and "definition" not in t.data]
-        self.source = combo([(titled(t), t.name) for t in sorted(sources, key=lambda t: t.name.lower())], None, "カラムとキーを共有するテーブル")
+        self.source = combo([("共有しない", None), *((titled(t), t.name) for t in sorted(sources, key=lambda t: t.name.lower()))], None,
+                            "選ぶと、そのテーブルと同じカラムとキーを使います")
         self.target = targets("shared")
         self.memo = Memo("", "テーブルの説明。一覧でマウスを重ねると示します。改行は Alt+Enter で入れます")
         for text, widget in (("ID", self.name), ("表示名", self.shown), ("説明", self.memo), ("グループ", self.folder), ("種類", self.kind),
-                             ("定義の共有元", self.source), ("出力先", self.target)):
+                             ("行数", self.mode), ("定義の共有元", self.source), ("出力先", self.target)):
             self.form.addRow(text, widget)
-        self.kind.currentIndexChanged.connect(self.sync)
-        self.sync()
-
-    def sync(self):
-        self.form.setRowVisible(self.source, self.kind.currentData() == SHARING)
-
-    def problem(self):
-        if self.kind.currentData() == SHARING and self.source.currentData() is None:
-            return "定義を共有できるテーブルがありません"
-        return super().problem()
+        self.watch()
 
     def operations(self):
-        kind = self.kind.currentData()
-        data = {MULTIPLE: dict(columns=[dict(name="id", type="int")], primaryKey=dict(columns=["id"])), CONSTANTS: ENUM,
-                SINGLE: dict(rowMode="single", columns=[dict(name="value", type="int")]), SHARING: dict(definition=self.source.currentData())}[kind]
-        head = dict(name=self.shown.text().strip(), memo=self.memo.toPlainText().strip())
+        kind, single, source = self.kind.currentData(), self.mode.currentData() is not None, self.source.currentData()
+        data = (dict(definition=source) if source else ENUM_DATA if kind == ENUM else
+                dict(rowMode="single", columns=[dict(name="value", type="int")]) if single else
+                dict(columns=[dict(name="id", type="int")], primaryKey=dict(columns=["id"])))
+        head = dict(name=self.shown.text().strip(), memo=self.memo.toPlainText().strip(), kind=written(kind))
         # 1 行だけのテーブルは、はじめから 1 行を持たせ、空欄を検査で示す
-        rows = dict(rows=[{}]) if kind == SINGLE or kind == SHARING and self.catalog.tables[data["definition"]].single else {}
+        rows = dict(rows=[{}]) if single and kind != TYPE else {}
         self.made = self.name.text().strip()
         return [dict(op="CreateTable", table=self.made, folder=self.folder.currentText().strip().strip("/"),
                      data={k: v for k, v in head.items() if v} | dict(target=self.target.currentData()) | data | rows)]
@@ -171,7 +214,7 @@ class CopyTable(Form):
                 *([dict(op="SetTable", table=self.made, values=dict(name=shown))] if shown else [])]
 
 
-class TableSettings(Form):
+class TableSettings(TableForm):
     title, accept_text, label = "テーブルの設定", "設定する", "テーブルの設定"
 
     def __init__(self, window, table):
@@ -190,41 +233,34 @@ class TableSettings(Form):
         others = [t for t in self.catalog.tables.values() if t.name != table.name and "definition" not in t.data and self.catalog.usable(t.name)]
         self.source = combo([("共有しない", None), *((titled(t), t.name) for t in sorted(others, key=lambda t: t.name.lower()))], data.get("definition"),
                             "選ぶと、このテーブルのカラムとキーを捨てて、共有元に従います")
-        self.mode = combo([("複数の行", None), ("1 行だけ", "single")], "single" if table.single else None)
-        about(self.mode, "1 行だけのテーブルは、設定値などを縦に並べて編集します")
+        self.kind_fields(table.kind, table.single)
         constants = table.constants or {}
         columns = lambda kinds: [(c.name, c.name) for c in table.columns if c.type in kinds and table.unique_alone(c.name)]
-        self.constant = combo([("しない", None), *columns(("string",))], constants.get("name"))
-        about(self.constant, "列挙子として使うテーブルで、定数の名前のカラムを選びます。文字列の、重複不可のキーに限ります")
+        self.constant = combo(columns(("string",)), constants.get("name"), "定数の名前のカラム。文字列の、重複不可のキーに限ります")
         self.value = combo(columns(tuple(types.INTEGERS)), constants.get("value"), "定数の値のカラム。整数の、重複不可のキーに限ります")
         for text, widget in (("ID", self.name), ("表示名", self.shown), ("説明", self.memo), ("グループ", self.folder),
-                             ("非推奨の文言", self.obsolete), ("出力先", self.target), ("定義の共有元", self.source), ("行数", self.mode),
-                             ("定数として出力", self.constant), ("定数の値", self.value)):
+                             ("非推奨の文言", self.obsolete), ("出力先", self.target), ("種類", self.kind), ("行数", self.mode),
+                             ("定数の名前", self.constant), ("定数の値", self.value), ("定義の共有元", self.source)):
             self.form.addRow(text, widget)
-        self.source.currentIndexChanged.connect(self.sync)
-        self.constant.currentIndexChanged.connect(self.sync)
-        self.mode.currentIndexChanged.connect(self.sync)
-        self.sync()
+        self.watch()
+
+    def base(self):
+        # 共有をやめると、共有元の定義の写しを持つため、行数と、列挙子かどうかは変わらない
+        return super().base() or self.table.source
 
     def sync(self):
-        # 共有している間の行数と定数は、共有元で決まる
-        own = self.own()
-        enum = self.constant.currentData() is not None
-        # 定数の名前と値にはキーが必要で、1 行だけのテーブルはキーを持てないため、同時には選ばせない
-        single = self.mode.currentData() is not None and not enum
-        shared = "" if own else "定義の共有元の設定に従います"
-        for widget, blocked, reason in ((self.mode, enum, "「定数として出力」を「しない」にすると選べます"),
-                                        (self.constant, single, "「行数」を「複数の行」にすると選べます")):
-            widget.setEnabled(own and not blocked)
-            widget.setToolTip(shared or (reason if blocked else ""))
-        self.value.setEnabled(own and enum)
+        self.sync_kind()
+        for widget in (self.constant, self.value):
+            self.form.setRowVisible(widget, self.enumerates())
 
-    def own(self):
-        """行数と定数を、このテーブルで決めるか。"""
-        return self.source.currentData() is None and "definition" not in self.table.data
+    def enumerates(self):
+        """定数の名前と値のカラムを、このテーブルで決めるか。"""
+        return self.kind.currentData() == ENUM and not self.base()
 
     def problem(self):
-        if self.value.isEnabled() and self.value.currentData() is None:
+        if self.enumerates() and self.constant.currentData() is None:
+            return "定数の名前にできるカラムがありません。文字列のカラムを、重複不可のキーにしてください"
+        if self.enumerates() and self.value.currentData() is None:
             return "定数の値にできるカラムがありません。整数のカラムを、重複不可のキーにしてください"
         return super().problem()
 
@@ -233,14 +269,17 @@ class TableSettings(Form):
         folder = self.folder.currentText().strip().strip("/")
         items = [dict(op="RenameTable", table=table.name, to=name)] if name != table.name else []
         items += [dict(op="MoveTable", table=name, folder=folder)] if folder != self.place else []
-        now = table.data | dict(target=table.target, rowMode="single" if table.single else None)
+        kind = self.kind.currentData()
+        now = table.data | dict(target=table.target, rowMode="single" if table.single else None, kind=written(table.kind))
         values = dict(name=self.shown.text().strip() or None, memo=self.memo.toPlainText().strip() or None,
-                      obsolete=self.obsolete.text().strip() or None, target=self.target.currentData(), definition=self.source.currentData())
-        if self.own():
-            constant = self.constant.currentData()
-            values |= dict(rowMode=self.mode.currentData(), constants=constant and dict(name=constant, value=self.value.currentData()))
+                      obsolete=self.obsolete.text().strip() or None, target=self.target.currentData(), definition=self.source.currentData(),
+                      kind=written(kind))
+        if not self.base():
+            values |= dict(rowMode=self.mode.currentData(), constants=dict(name=self.constant.currentData(), value=self.value.currentData()) if kind == ENUM else None)
         values = difference(now, values)
-        return items + ([dict(op="SetTable", table=name, values=values)] if values else [])
+        # 値を持てるようにした 1 行だけのテーブルには、1 行を持たせる
+        filled = [dict(op="PutRows", table=name, mode="insert", rows=[{}])] if table.kind == TYPE != kind and self.mode.currentData() else []
+        return items + ([dict(op="SetTable", table=name, values=values)] if values else []) + filled
 
 
 def place_combo(table, after):

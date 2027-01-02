@@ -34,6 +34,15 @@
 			"type": "string",
 			"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$(?!\\n)"
 		},
+		"kind": {
+			"enum": [
+				"type",
+				"readOnly",
+				"readWrite"
+			],
+			"default": "readOnly",
+			"description": "type は値を持たない型だけの定義、readOnly は読み出し専用、readWrite は読み書き可能で、行は初期値。列挙子では書かず、constants を書く"
+		},
 		"rowMode": {
 			"enum": [
 				"multiple",

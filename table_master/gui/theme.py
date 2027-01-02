@@ -35,7 +35,7 @@ COLORS = dict(
     obsolete=("#FF8050", "#B53400"),
     # 一覧の、グループの印と、テーブルの種類の印
     folder=("#D8B45C", "#D6A233"),
-    several=("#6FB4FF", "#1C62B8"), single=("#F0B04A", "#9A5600"), enum=("#C9A2FF", "#7A3DBF"),
+    enum=("#6FD08C", "#1E8040"), type=("#DCC9A3", "#A58A5A"), readOnly=("#6FB4FF", "#1C62B8"), readWrite=("#F0B04A", "#9A5600"),
     # 表
     head=("#1E2733", "#EDF1F5"), line=("#324052", "#C9D1DA"), edge=("#8997A9", "#5D6B7A"), select=("#1B4A4C", "#CFE8E5"),
     disabled=("#1B2330", "#E3E7EC"), heading=("#1D4A75", "#BCD9F7"), append=("#1D3322", "#E6F3DC"), stripe=("#13263A", "#EDF5FC"), label=("#3B3468", "#DAD5F3"), label_text=("#EFEBFF", "#33286B"), badge=("#5A3B12", "#F6DDBB"), badge_text=("#FFCE8A", "#7A3B00"),

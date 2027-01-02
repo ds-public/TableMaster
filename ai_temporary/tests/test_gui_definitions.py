@@ -526,7 +526,7 @@ def test_kept_findings_match_a_fresh_check(drive, sandbox):
 def test_making_tables_and_a_relation(drive, empty):
     """確認 3 の流れ。画面だけで列挙子とテーブルを作り、参照を設定して、値を選ぶ。"""
     d = drive(empty)
-    dialog(d, "new_table", lambda f: (f.name.setText("Color"), choose(f.kind, tables.CONSTANTS), f.folder.setCurrentText("Enums"), f.shown.setText("色")))
+    dialog(d, "new_table", lambda f: (f.name.setText("Color"), choose(f.kind, "enum"), f.folder.setCurrentText("Enums"), f.shown.setText("色")))
     for name in ("Red", "Blue"):
         d.sheet.select(len(d.values()), 1)
         d.type(name)
@@ -546,11 +546,18 @@ def test_making_tables_and_a_relation(drive, empty):
     assert found and found[0].parent().text(0) == "Enums (1)"
 
 
-@pytest.mark.parametrize("kind", [tables.MULTIPLE, tables.CONSTANTS, tables.SINGLE, tables.SHARING])
-def test_new_tables_are_valid(drive, sandbox, kind):
+@pytest.mark.parametrize("source", [None, "InventoryItem", "InitialMoney"])
+@pytest.mark.parametrize("mode", [None, "single"])
+@pytest.mark.parametrize("kind", ["enum", "type", "readOnly", "readWrite"])
+def test_new_tables_are_valid(drive, sandbox, kind, mode, source):
     d = drive(sandbox)
-    dialog(d, "new_table", lambda f: (f.name.setText("New"), choose(f.kind, kind)))
+    # 選ぶ順番を変えても、選べないものは選ばれない
+    dialog(d, "new_table", lambda f: (f.name.setText("New"), choose(f.mode, mode), choose(f.kind, kind), source and choose(f.source, source)))
+    table = d.window.session.catalog.tables["New"]
     assert d.window.tab.name == "New" and d.window.session.catalog.usable("New")
+    assert table.kind == ("readOnly" if kind == "enum" and source else kind)
+    assert table.single == (source == "InitialMoney" if source else mode == "single" and kind != "enum")
+    assert len(table.rows) == (table.single and kind != "type") and table.data.get("kind") == (None if table.kind in ("enum", "readOnly") else kind)
     d.do("save")
     assert sandbox.check()[0] == []
 
@@ -572,34 +579,55 @@ def test_wrong_names_stay_in_the_dialog(drive, sandbox):
 
 
 def test_enum_and_single_row_are_exclusive(drive, sandbox):
+    """列挙子では、行数を選べず、名前と値のカラムを選ぶ。ほかの種類では、逆になる。"""
     d = drive(sandbox)
     d.open("ItemCategory")
     states = []
 
     def change(f):
-        state = lambda: states.append((f.mode.isEnabled(), f.constant.isEnabled(), f.value.isEnabled()))
+        state = lambda: states.append((f.mode.isEnabled(), f.form.isRowVisible(f.constant), f.form.isRowVisible(f.value), f.mode.currentData()))
         state()
-        assert "定数として出力" in message(f.mode)
-        name = f.constant.currentData()
-        choose(f.constant, None)
+        assert "複数の行だけ" in message(f.mode)
+        choose(f.kind, "readWrite")
         state()
         choose(f.mode, "single")
         state()
-        assert "行数" in message(f.constant)
-        choose(f.mode, None)
-        choose(f.constant, name)
+        choose(f.kind, "enum")
         state()
         f.shown.setText("種別")
     before = d.window.session.catalog.tables["ItemCategory"].data
     dialog(d, "set_table", change)
-    assert states == [(False, True, True), (True, True, False), (True, False, False), (False, True, True)]
-    # 選べない項目の設定も失わない
+    assert states == [(False, True, True, None), (True, False, False, None), (True, False, False, "single"), (False, True, True, None)]
     assert d.window.session.catalog.tables["ItemCategory"].data == before | dict(name="種別")
-    dialog(d, "set_table", lambda f: choose(f.constant, None))
-    assert not d.window.session.catalog.tables["ItemCategory"].constants
-    d.open("InitialMoney")
-    dialog(d, "set_table", lambda f: states.append((f.mode.isEnabled(), f.constant.isEnabled())))
-    assert states[-1] == (True, False) and d.window.session.catalog.tables["InitialMoney"].single
+    dialog(d, "set_table", lambda f: choose(f.kind, "readOnly"))
+    found = d.window.session.catalog.tables["ItemCategory"]
+    assert not found.constants and found.kind == "readOnly" and "kind" not in found.data
+    dialog(d, "set_table", lambda f: choose(f.kind, "enum"))
+    assert found.data | dict(constants=before["constants"]) == d.window.session.catalog.tables["ItemCategory"].data
+    # 名前にできるカラムがなければ、理由を示す
+    d.open("InventoryItem")
+
+    def refused(f):
+        choose(f.kind, "enum")
+        f.finish()
+        assert "定数の名前にできるカラムがありません" in f.notice.text()
+        choose(f.kind, "readOnly")
+    dialog(d, "set_table", refused)
+
+
+def test_kind_of_a_sharing_table(drive, sandbox):
+    """定義を共有するテーブルも、種類は自分で決める。列挙子かどうかと行数は、共有元に従う。"""
+    d = drive(sandbox)
+    d.open("Storage")
+    seen = []
+    look = lambda f: seen.append(([f.kind.itemData(n) for n in range(f.kind.count())], f.kind.isEnabled(), f.mode.isEnabled()))
+    dialog(d, "set_table", lambda f: (look(f), choose(f.kind, "readWrite")))
+    assert d.window.session.catalog.tables["Storage"].kind == "readWrite" and d.window.session.catalog.tables["InventoryItem"].kind == "readOnly"
+    dialog(d, "set_table", lambda f: (choose(f.source, "ItemCategory"), look(f)))
+    assert seen == [(["type", "readOnly", "readWrite"], True, False), (["enum"], False, False)]
+    assert d.window.session.catalog.tables["Storage"].kind == "enum" and "kind" not in d.window.session.catalog.tables["Storage"].data
+    dialog(d, "set_table", lambda f: choose(f.source, None))
+    assert d.window.session.catalog.tables["Storage"].constants
 
 
 def test_renamed_table_keeps_its_tab(drive, sandbox):

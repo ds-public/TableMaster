@@ -2,6 +2,7 @@
 	"type": "Table",
 	"formatVersion": 1,
 	"name": "プレイヤーの初期値",
+	"kind": "readWrite",
 	"rowMode": "single",
 	"columns": [
 		{ "name": "money", "type": "int", "displayName": "所持金" },

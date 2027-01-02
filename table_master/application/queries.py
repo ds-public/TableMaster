@@ -17,7 +17,7 @@ def list_tables(project, warnings):
             result.append(dict(id=name, broken=True))
             continue
         table = catalog.tables[name]
-        result.append(dict(id=name, name=table.data.get("name"), memo=table.data.get("memo"), file=table.file, target=table.target,
+        result.append(dict(id=name, name=table.data.get("name"), memo=table.data.get("memo"), file=table.file, kind=table.kind, rowMode="single" if table.single else "multiple", target=table.target,
                            **counts(table), **({"obsolete": table.obsolete} if table.obsolete else {})))
         table.rows = None
     members = groups.tables(catalog)
@@ -34,7 +34,7 @@ def info(project, name):
     catalog, table = project.catalog, project.catalog.tables[name]
     columns = [column.canonical() | dict(resolvedType=None if column.lost else column.type, outputs=list(table.outputs(column))) for column in table.columns]
     keys = [dict(name=k.name, primary=k.primary, unique=k.unique, columns=list(k.columns)) for k in table.keys]
-    return dict(id=name, file=table.file, revision=project.revisions[table.file], **counts(table),
+    return dict(id=name, file=table.file, revision=project.revisions[table.file], kind=table.kind, **counts(table),
                 definition={k: v for k, v in table.data.items() if k not in ("columns", "primaryKey", "secondaryKeys")},
                 columns=columns, keys=keys, referencesTo=catalog.targets(table),
                 referencedBy=list(dict.fromkeys(t.name for t, _ in catalog.referrers(name))))

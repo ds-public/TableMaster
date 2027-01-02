@@ -5,14 +5,16 @@ from PySide6.QtGui import QFont, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLineEdit, QPushButton, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from ..core import groups
+from ..core.tables import ENUM, READ_ONLY, READ_WRITE, TYPE
 from . import theme
+from .forms import KINDS
 
 # 項目が示すテーブルの名前と、グループの id。もう一方は None とする。TITLE は設定された表示名、
 # PARTS は、件数の前と後ろに示す文字
 NAME, GROUP, TITLE, PARTS = (Qt.ItemDataRole.UserRole + n for n in range(4))
 SHOWN = 10
-# テーブルの種類ごとの、印の文字と説明。色は、theme の同じ名前のものを使う。文字がなければ、行を表す線を描く
-KINDS = dict(several=("", "複数の行を持つテーブル"), single=("1", "1 行だけのテーブル"), enum=("E", "列挙子（定数として出力）"))
+# テーブルの種類と、1 行だけかの組ごとの、印の文字。色は、theme の種類と同じ名前のものを使う。文字がなければ、行を表す線を描く
+MARKS = {(ENUM, False): "E"} | {(kind, single): "1" if single else "" for kind in (TYPE, READ_ONLY, READ_WRITE) for single in (False, True)}
 
 
 def describe_group(catalog, group):
@@ -21,7 +23,12 @@ def describe_group(catalog, group):
 
 
 def kind_of(table):
-    return "single" if table.single else "enum" if table.constants else "several"
+    return table.kind, table.single and table.kind != ENUM
+
+
+def describe_kind(kind):
+    """種類の説明。"""
+    return KINDS[kind[0]] + ("" if kind[0] == ENUM else "、1 行だけ" if kind[1] else "、複数の行")
 
 
 def canvas():
@@ -57,7 +64,7 @@ def folder_icon():
 
 def kind_icon(kind):
     """テーブルの種類の印。枠の中に 1 文字か、行を表す線を示す。"""
-    letter, colour = KINDS[kind][0], theme.color(kind)
+    letter, colour = MARKS[kind], theme.color(kind[0])
     image = canvas()
     p, font = QPainter(image), QFont()
     font.setPixelSize(11)
@@ -122,7 +129,7 @@ class Tree(QTreeWidget):
         """count は、テーブルの有効なレコードの数を得る関数。たたんだグループと、選んでいる項目は保つ。"""
         self.waiting.stop()
         self.pressed = None
-        self.icons = {kind: kind_icon(kind) for kind in KINDS} | dict(folder=folder_icon())
+        self.icons = {kind: kind_icon(kind) for kind in MARKS} | dict(folder=folder_icon())
         folded = {item.data(0, GROUP) for item in self.each() if item.data(0, GROUP) is not None and not item.isExpanded()}
         chosen = self.currentItem() and self.identity(self.currentItem())
         self.clear()
@@ -214,7 +221,7 @@ class Tree(QTreeWidget):
         kind = kind_of(table) if table else None
         if kind:
             item.setIcon(0, self.icons[kind])
-        lines = [f"ID: {name}", table.data.get("memo", "") if table else "", KINDS[kind][1] if kind else "", f"非推奨: {table.obsolete}" if table and table.obsolete else ""]
+        lines = [f"ID: {name}", table.data.get("memo", "") if table else "", describe_kind(kind) if kind else "", f"非推奨: {table.obsolete}" if table and table.obsolete else ""]
         if not catalog.usable(name):
             problems = [*catalog.broken.get(name, ()), *(table.problems if table else ()), *(table.source.problems if table and table.source else ())]
             lines += [p.message for p in problems[:SHOWN]]

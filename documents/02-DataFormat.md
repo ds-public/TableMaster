@@ -101,13 +101,14 @@
 | `name`、`memo` | | 表示名、説明。`name` がなければテーブル名を示す。示す名前は、ほかのテーブルと重ねられない。以前の版が書いた `displayName` と `description` も読み、保存するときに直す |
 | `obsolete` | | 非推奨の文言 |
 | `target` | | `shared`（既定）、`client`、`server`、`none` |
+| `kind` | | テーブルの[種類](01-Specification.md#41-テーブルの種類)。`type`（型だけを定義）、`readOnly`（読み出し専用。既定）、`readWrite`（読み書き可能）。列挙子では書かず、`constants` を書く。以前の版では、`kind` を書いたファイルを開けない |
 | `definition` | | 定義を共有するテーブルの名前。指定した場合、`rowMode`、`constants`、`columns`、`primaryKey`、`secondaryKeys` は書けない |
 | `rowMode` | | `multiple`（既定）、`single` |
-| `constants` | | `{ "name": カラム名, "value": カラム名 }` |
+| `constants` | | 定数（列挙子）の、名前と値のカラム。`{ "name": カラム名, "value": カラム名 }` |
 | `columns` | ○ | カラムの配列。順番は画面とバイナリの列の順になる。1～256 個。`definition` があるときは書かない |
 | `primaryKey` | | `{ "columns": [ カラム名 ], "unique": true }`。`unique` の既定は `true` |
 | `secondaryKeys` | | `{ "name": 名前, "columns": [ カラム名 ], "unique": false }` の配列。`unique` の既定は `false` |
-| `rows` | ○ | レコードの配列。必ず最後に書く |
+| `rows` | ○ | レコードの配列。必ず最後に書く。`kind` が `type` なら空にする |
 
 `rows` を最後に置くのは、定義だけが必要なときに、ファイルの先頭部分を読めば済むようにするためである。先頭部分だけで読み取れない場合は、全体を読む。
 

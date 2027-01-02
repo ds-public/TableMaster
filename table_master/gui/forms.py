@@ -3,7 +3,8 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QSpinBox, QWidget
 
-from ..core import types
+from ..core import tables, types
+from ..core.tables import TYPE
 from .document import TARGETS, UNKNOWN
 
 ENUM, REFERENCE = "列挙子", "参照"
@@ -34,6 +35,10 @@ def targets(value, inherit=None):
     return combo(items, value, "どのデータに含めるか。サーバー用は、クライアントのデータに含めません")
 
 
+# テーブルの種類と、画面に示す名前
+KINDS = {tables.ENUM: "定数（列挙子）", TYPE: "型だけを定義（値を持たない）", tables.READ_ONLY: "読み出し専用（マスターデータ）", tables.READ_WRITE: "読み書き可能（ユーザーデータ）"}
+
+
 def titled(table):
     title = table.data.get("name")
     return f"{table.name}　{title}" if title else table.name
@@ -48,7 +53,7 @@ class TypeForm(QWidget):
         self.catalog = catalog
         self.resized = None  # 示す行が変わったときに呼ぶ関数
         self.tables = {name: [c.name for c in table.columns if table.unique_alone(c.name)]
-                       for name, table in catalog.tables.items() if catalog.usable(name)}
+                       for name, table in catalog.tables.items() if catalog.usable(name) and table.kind != TYPE}
         self.tables = {name: columns for name, columns in self.tables.items() if columns}
         self.enums = {name: catalog.tables[name].constants for name in self.tables if catalog.tables[name].constants}
         reference = data.get("reference") or {}
@@ -119,7 +124,7 @@ class TypeForm(QWidget):
         self.length.setEnabled(self.array.isChecked())
         name, found = self.table.currentData(), self.reference()
         self.result.setText(f"実際の型: {self.catalog.tables[name].column[found['column']].type}" if found else
-                            "定数として出力するテーブルがありません" if kind == ENUM else "参照できるテーブルがありません")
+                            "列挙子のテーブルがありません" if kind == ENUM else "参照できるテーブルがありません")
         if self.resized:
             self.resized()
 

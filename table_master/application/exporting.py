@@ -11,7 +11,7 @@ from ..adapters.project import TABLES, Project
 from ..core import binary, records
 from ..core.forms import inline
 from ..core.problem import Problem, Problems
-from ..core.tables import OUTPUTS
+from ..core.tables import OUTPUTS, TYPE
 from ..core.validation import TITLES
 from . import queries, saving
 
@@ -48,11 +48,11 @@ def described(data):
 
 
 def schema(project, target, tables, digest):
-    """その出力先に出力するものだけの、定義の説明。"""
-    result, names = [], {t.name for t in tables}
+    """その出力先に出力するものだけの、定義の説明。値を持たない型だけのテーブルは、本体のテーブルと分けて types に書く。"""
+    result, shapes, names = [], [], {t.name for t in tables}
     for item in tables:
         table = project.catalog.tables[item.name]
-        data = dict(name=item.name) | described(dict(displayName=table.data.get("name"), description=table.data.get("memo"), obsolete=table.obsolete)) | dict(rowMode="single" if item.single else "multiple")
+        data = dict(name=item.name) | described(dict(displayName=table.data.get("name"), description=table.data.get("memo"), obsolete=table.obsolete)) | dict(kind=table.kind, rowMode="single" if item.single else "multiple")
         if table.source and table.source.name in names:
             data["definition"] = table.source.name
         data["columns"] = []
@@ -70,9 +70,9 @@ def schema(project, target, tables, digest):
             found = {c.name: c.values for c in item.columns}
             if table.constants["name"] in found and table.constants["value"] in found:
                 data["constants"] = [dict(name=n, value=v) for n, v in zip(found[table.constants["name"]], found[table.constants["value"]])]
-        result.append(data)
+        (shapes if table.kind == TYPE else result).append(data)
     return dict(type="ExportSchema", formatVersion=1, project=project.name, target=target, binary=f"{project.name}.tmb",
-                schemaHash=digest.hex(), tables=result)
+                schemaHash=digest.hex(), tables=result, types=shapes)
 
 
 def ends(count):
@@ -139,12 +139,14 @@ def export(root, warnings, targets=OUTPUTS, output=None, strict=False):
         if not tables:
             warnings.append(Problem("NOTHING_TO_EXPORT", f"{TITLES[target]}に出力するテーブルがないため、省きます。", value=target))
             continue
-        digest, body = binary.definition_hash(tables), binary.build(tables)
-        packed = binary.pack(body, digest, len(tables), project.settings["export"]["compress"])
+        # 型だけを定義するテーブルは、値を持たないため、Schema.json の types だけに含める
+        filled = [t for t in tables if project.catalog.tables[t.name].kind != TYPE]
+        digest, body = binary.definition_hash(filled), binary.build(filled)
+        packed = binary.pack(body, digest, len(filled), project.settings["export"]["compress"])
         folder = folders[target]
         files |= {folder / f"{project.name}.tmb": packed, folder / "Schema.json": text(schema(project, target, tables, digest)),
-                  folder / "Format.md": FORMAT.read_bytes(), folder / "Expected.json": text(expected(tables, digest))}
-        results.append(dict(target=target, folder=str(folder), schemaHash=digest.hex(), tableCount=len(tables),
+                  folder / "Format.md": FORMAT.read_bytes(), folder / "Expected.json": text(expected(filled, digest))}
+        results.append(dict(target=target, folder=str(folder), schemaHash=digest.hex(), tableCount=len(filled), typeCount=len(tables) - len(filled),
                             rowCount=sum(t.count for t in tables), size=len(packed), bodySize=len(body)))
     saving.check_strict(strict, warnings)
     with region(root, LOCK):

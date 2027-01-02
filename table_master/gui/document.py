@@ -6,12 +6,14 @@ import unicodedata
 
 from ..core import records, types
 from ..core.forms import DISABLED, DUPLICATE, LABEL
+from ..core.tables import TYPE
 
 TARGETS = dict(shared="共用", client="クライアント", server="サーバー", none="出力しない")
 LABELS = ("出力先", "キー", "名前", "型", "検査", "表示名")
 BLANK = "（空欄）"
 UNKNOWN = "不明"
 REPEATED = "ユニークなキーが重複しているため、無効な行として扱っています。キーを直すと、ほかのカラムも入力できます"
+VALUELESS = "型だけを定義するテーブルのため、値を持ちません。値を入れるには、「テーブルの設定」で種類を変えてください"
 LOST = "型が「不明」のため、入力できません。システム行の「型」で、型か参照先を選んでください"
 
 
@@ -254,6 +256,8 @@ class Document:
 
     def locked(self, place, cell):
         """入力できないセルなら、その理由。"""
+        if self.table.kind == TYPE:
+            return VALUELESS
         if self.cells[cell][0].lost:
             return LOST
         if place < len(self.order) and (names := self.repeated.get(self.order[place])) is not None and self.cells[cell][0].name not in names:

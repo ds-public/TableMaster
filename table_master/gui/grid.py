@@ -53,6 +53,8 @@ class Grid(Sheet):
             if name not in self.sizes:
                 self.sizes[name] = self.suitable(cell)
             self.lefts.append(self.lefts[-1] + self.sizes[name])
+        if not self.rows():
+            self.frozen = None
         if self.frozen:
             # 固定していない行と列を、少なくとも 1 つは残す
             r0, r1, c0, c1 = self.frozen
@@ -75,7 +77,9 @@ class Grid(Sheet):
         return min(300, max(48, width, *(normal.horizontalAdvance(text) + 14 for text in values or {""})))
 
     def rows(self):
-        # 最後に、新しいレコードを入力するための行を置く
+        # 最後に、新しいレコードを入力するための行を置く。値を持たないテーブルには置かない
+        if self.valueless:
+            return len(self.doc.order)
         return len(self.doc.order) + 1 if self.doc.cells else 0
 
     def columns(self):
@@ -320,6 +324,10 @@ class Grid(Sheet):
             p.setPen(line)
             p.drawLine(0, y + self.system_height - 1, SIDE, y + self.system_height - 1)
         p.setClipping(False)
+        if self.valueless and not self.rows():
+            p.setFont(self.normal)
+            p.setPen(c["weak"])
+            p.drawText(QRect(SIDE + 8, self.top + 8, max(0, area.width() - SIDE - 16), 24), LEFT | MIDDLE, document.VALUELESS)
         p.setPen(QPen(c["edge"], 0))
         p.drawLine(SIDE - 1, 0, SIDE - 1, self.top)
         p.fillRect(QRect(0, self.top - 2, right, 2), c["edge"])
@@ -505,6 +513,8 @@ class Grid(Sheet):
             if self.picked:
                 item, start = self.picked
                 row = self.shown.index(item) + down if item in self.shown else 0
+                if row >= len(self.shown) and not self.rows():
+                    return True
                 if row >= len(self.shown):
                     self.select(self.first_row(), start)
                     return True

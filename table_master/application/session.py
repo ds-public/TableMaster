@@ -18,6 +18,7 @@ from ..adapters.project import TABLES, Project
 from ..core import groups, records, validation
 from ..core.forms import DUPLICATE
 from ..core.problem import Problem, Problems
+from ..core.tables import TYPE
 from . import operations, queries
 from .editing import Edit
 from . import saving
@@ -305,8 +306,8 @@ class Session:
             with access(self.root):
                 operations.apply(edit, items)
                 edit.finish(True)
-            # 消すことだけの確認は、画面では元に戻せるため省く。参照元への影響は、必ず確かめる
-            needed = [p for p in edit.needed if "column" in p.place or p.place.get("table") not in self.catalog.tables]
+            # 消すことだけの確認は、画面では元に戻せるため省く。参照元への影響と、種類の変更で全レコードが消えることは、必ず確かめる
+            needed = [p for p in edit.needed if "column" in p.place or p.place.get("value") == TYPE or p.place.get("table") not in self.catalog.tables]
             if needed and not confirm:
                 raise Problems(needed)
         except BaseException:
@@ -416,7 +417,7 @@ class Session:
     def _shape(table):
         """ほかのテーブルとの関わりに影響する定義。表示名や説明は含めない。"""
         return ([(c.name, c.type, c.nullable, c.length, c.reference) for c in table.columns],
-                [table.data.get(key) for key in ("definition", "rowMode", "primaryKey", "secondaryKeys")])
+                [table.data.get(key) for key in ("definition", "kind", "rowMode", "primaryKey", "secondaryKeys")])
 
     def _files_of(self, names):
         """names の変更に関わるファイル。保存済みの場所と、今の場所の両方を含める。"""

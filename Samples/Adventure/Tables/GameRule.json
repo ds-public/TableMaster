@@ -1,0 +1,15 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"name": "ゲームの定数",
+	"memo": "ゲーム全体で使う、変わらない値",
+	"rowMode": "single",
+	"columns": [
+		{ "name": "max_level", "type": "int", "displayName": "最大レベル" },
+		{ "name": "max_money", "type": "int", "displayName": "所持金の上限" },
+		{ "name": "escape_rate", "type": "float", "range": [ 0.0, 1.0 ], "displayName": "逃げられる確率" }
+	],
+	"rows": [
+		{ "max_level": 99, "max_money": 9999999, "escape_rate": 0.5 }
+	]
+}

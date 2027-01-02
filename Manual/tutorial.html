@@ -36,13 +36,13 @@
 			</ol>
 			<h2 id="category">2. 種別のテーブルを作る</h2>
 			<ol>
-				<li>「テーブル」の「テーブルを追加…」を選び、名前を <code>ItemCategory</code>、表示名を「アイテム種別」、種類を「列挙子（定数として出力）」とします。</li>
+				<li>「テーブル」の「テーブルを追加…」を選び、名前を <code>ItemCategory</code>、表示名を「アイテム種別」、種類を「定数（列挙子）」とします。</li>
 				<li>表の最後の、行番号が <code>+</code> の行で、「名前」のセルに <code>Goods</code> と入力します。「値」の番号は自動で付きます。</li>
 				<li>同じように、次の行に <code>Equipment</code> と入力します。</li>
 			</ol>
 			<h2 id="item">3. アイテムのテーブルを作る</h2>
 			<ol>
-				<li>「テーブルを追加…」で <code>Item</code> を作ります。種類は「複数の行」のままにします。番号を入れる <code>id</code> のカラムが、はじめから付いています。</li>
+				<li>「テーブルを追加…」で <code>Item</code> を作ります。種類は「読み出し専用（マスターデータ）」のままにします。番号を入れる <code>id</code> のカラムが、はじめから付いています。</li>
 				<li>「カラム」の「カラムを追加…」で、<code>name</code>（型は <code>string</code>）と <code>price</code>（型は <code>int</code>）を加えます。</li>
 				<li>カラム <code>category</code> を加えます。型は「列挙子」、テーブルは <code>ItemCategory</code> を選びます。</li>
 				<li><code>+</code> の行に、番号、名前、価格を入力します。</li>

@@ -29,7 +29,7 @@ def test_list(run, sandbox):
     sandbox.write("Tables/Bad.json", b"{")
     result = run("list")
     tables = {t["id"]: t for t in result["data"]["tables"]}
-    assert tables["Item"] == dict(id="Item", name="アイテム", memo="道具と装備の基本情報", file="Tables/Item.json", target="shared", rowCount=3, enabledCount=2)
+    assert tables["Item"] == dict(id="Item", name="アイテム", memo="道具と装備の基本情報", file="Tables/Item.json", kind="readOnly", rowMode="multiple", target="shared", rowCount=3, enabledCount=2)
     assert tables["Bad"]["broken"] and result["warnings"][0]["code"] == "INVALID_JSON" and result["success"]
 
 

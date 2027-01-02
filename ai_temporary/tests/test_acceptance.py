@@ -36,7 +36,7 @@ def test_from_nothing_to_the_game(drive, tmp_path, monkeypatch):
     d = drive(box)
 
     # 人間が、種別とアイテムのテーブルを作る
-    dialog(d, "new_table", lambda f: (f.name.setText("ItemCategory"), f.shown.setText("アイテム種別"), choose(f.kind, tables.CONSTANTS)))
+    dialog(d, "new_table", lambda f: (f.name.setText("ItemCategory"), f.shown.setText("アイテム種別"), choose(f.kind, "enum")))
     enter(d, 0, name="Goods"), enter(d, 1, name="Equipment")
     dialog(d, "new_table", lambda f: (f.name.setText("Item"), f.shown.setText("アイテム")))
     dialog(d, "add_column", lambda f: (f.name.setText("name"), choose(f.type.kind, "string")))

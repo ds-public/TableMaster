@@ -7,6 +7,7 @@ from PySide6.QtGui import QContextMenuEvent, QFont, QFontMetrics, QPen, QPolygon
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QPlainTextEdit, QToolTip
 
 from ..core.problem import Problem, Problems
+from ..core.tables import TYPE
 from . import clipboard, document, theme
 from .choices import LINES, Choices
 from .tips import HIDING, Tips
@@ -281,10 +282,18 @@ class Sheet(QAbstractScrollArea):
         return self.doc.text(*self.record(row, column)) if self.doc.cells else ""
 
     def writable(self):
-        return bool(self.doc.cells) and self.picked is None
+        return bool(self.doc.cells) and self.picked is None and not self.valueless
+
+    @property
+    def valueless(self):
+        """型だけを定義し、値を持たないテーブルか。"""
+        return self.doc.table.kind == TYPE
 
     def ready(self):
         """入力を始められるか。入力できないセルでは、理由を示す。"""
+        if self.valueless and self.doc.cells and self.picked is None:
+            self.complain(document.VALUELESS)
+            return False
         if self.writable() and self.heading(self.current[0]) is None and (reason := self.doc.locked(*self.at(*self.current))):
             self.complain(reason)
             return False

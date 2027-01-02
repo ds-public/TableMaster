@@ -10,6 +10,8 @@ from .problem import Problem, Problems
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 OUTPUTS = ("client", "server")
+# テーブルの種類。ENUM は、constants があることで決まり、kind には書かない
+ENUM, TYPE, READ_ONLY, READ_WRITE = "enum", "type", "readOnly", "readWrite"
 # Windows が、拡張子を付けても特別に扱う場合があるファイル名
 RESERVED = {"con", "prn", "aux", "nul", *(f"{n}{i}" for n in ("com", "lpt") for i in range(1, 10))}
 # 定義を共有するテーブルに書けない項目
@@ -67,6 +69,7 @@ class Table:
         self.keys += [Key(k, False) for k in base.get("secondaryKeys", ())]
         self.single = base.get("rowMode") == "single"
         self.constants = base.get("constants")
+        self.kind = ENUM if self.constants else data.get("kind", READ_ONLY)
         self.target = data.get("target", "shared")
         self.obsolete = data.get("obsolete")
         self.problems = []
@@ -171,6 +174,8 @@ class Catalog:
 
     def _shape(self, table):
         data, report = table.data, lambda text, column=None: self._report(table, text, column)
+        if table.constants and "kind" in data:
+            report("定数（列挙子）のテーブルには、kind を書けません。")
         if "definition" in data:
             name = data["definition"]
             if extra := [key for key in SHARED if key in data]:
@@ -254,6 +259,8 @@ class Catalog:
         other = self.tables.get(name)
         if other is None:
             report(f"参照先のテーブル {name} {'の定義に誤りがあります' if name in self.broken else 'がありません'}。")
+        elif other.kind == TYPE:
+            report(f"参照先の {name} は、型だけを定義するテーブルです。値を持たないため、参照できません。")
         elif target not in other.column:
             report(f"参照先のカラム {name}.{target} がありません。")
         elif not other.unique_alone(target):

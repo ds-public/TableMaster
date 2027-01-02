@@ -6,7 +6,7 @@
 from . import records, types
 from .forms import DUPLICATE, LABEL
 from .problem import Problem
-from .tables import NAME, beyond
+from .tables import NAME, TYPE, beyond
 
 # 保存もできない問題
 ALWAYS = {"INVALID_DEFINITION", "INVALID_VALUE", "INVALID_JSON", "UNSUPPORTED_VERSION"}
@@ -128,7 +128,11 @@ def check_records(catalog, table, only=None):
     if only is None and len(rows) > MAXIMUM_ROWS:
         common.append((Problem("SCALE_EXCEEDED", f"レコードが {len(rows)} 件あります。{MAXIMUM_ROWS} 件以下を想定しています。",
                                table=table.name, value=len(rows)), False))
-    if only is None and table.single and sum(active) != 1:
+    if only is None and table.kind == TYPE:
+        if lines:
+            common.append((Problem("TYPE_WITH_ROWS", f"型だけを定義するテーブルに、{len(lines)} 行あります。行を削除するか、種類を変えてください。",
+                                   table=table.name, value=len(lines)), exported_table))
+    elif only is None and table.single and sum(active) != 1:
         common.append((Problem("SINGLE_ROW_COUNT", f"有効なレコードが {sum(active)} 件あります。1 件だけにしてください。",
                                table=table.name, value=sum(active)), exported_table))
     for column in table.columns:

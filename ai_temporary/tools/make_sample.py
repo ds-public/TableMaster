@@ -89,11 +89,16 @@ TABLES = dict(
         primaryKey=dict(columns=["enemy_id", "item_id"]),
         rows=rows(("enemy_id", "item_id", "rate"), (1, 101, 5000), (2, 101, 2500), (2, 302, 100), (3, 301, 10000), (3, 303, 1500)))),
     InitialPlayer=("Player", dict(
-        name="プレイヤーの初期値", rowMode="single",
+        name="プレイヤーの初期値", kind="readWrite", rowMode="single",
         columns=[column("money", "int", "所持金"), column("ticket", "int", "チケット", default=0), to("item_ids", "最初に持つアイテム", "Item", length=4, nullable=True)],
         rows=[dict(money=500, item_ids=[101, 101, 201, None])])),
-    InventoryItem=("Player", dict(name="持ち物", memo="プレイヤーのデータの形だけを決める。レコードはゲームが作る", **OWNED, rows=[])),
-    StorageItem=("Player", dict(name="倉庫", memo="持ち物と同じ形を使う", definition="InventoryItem", rows=[])))
+    OwnedItem=("Player", dict(name="所持アイテム", memo="持ち物と倉庫に共通の型", kind="type", **OWNED, rows=[])),
+    InventoryItem=("Player", dict(name="持ち物", memo="レコードはゲームが作る", kind="readWrite", definition="OwnedItem", rows=[])),
+    StorageItem=("Player", dict(name="倉庫", memo="持ち物と同じ型を使う", kind="readWrite", definition="OwnedItem", rows=[])),
+    GameRule=("", dict(
+        name="ゲームの定数", memo="ゲーム全体で使う、変わらない値", rowMode="single",
+        columns=[column("max_level", "int", "最大レベル"), column("max_money", "int", "所持金の上限"), column("escape_rate", "float", "逃げられる確率", range=[0, 1])],
+        rows=[dict(max_level=99, max_money=9999999, escape_rate=0.5)])))
 
 
 def make(folder):

@@ -170,17 +170,26 @@ def test_fold_box(drive, sandbox):  # noqa: F811
     assert not s.folded and not box.isChecked()
 
 
-def test_single_mark(drive, sandbox):  # noqa: F811
-    tree = drive(sandbox).window.tree
-    frames = set()
-    for name, kind, text in (("Item", "several", "複数の行"), ("InitialMoney", "single", "1 行だけ"), ("ItemCategory", "enum", "列挙子")):
+def test_kind_marks(drive, sandbox):  # noqa: F811
+    """印は、種類を色で、行数を形で表す。"""
+    d = drive(sandbox)
+    values = lambda name, **items: dict(op="SetTable", table=name, values=items)
+    d.window.apply([dict(op="DuplicateTable", table="InitialMoney", to=f"Money{n}") for n in (1, 2)] + [dict(op="DuplicateTable", table="Storage", to=f"Storage{n}") for n in (1, 2)]
+                   + [dict(op="DeleteRows", table="Money2", rows=[1])] + [values(f"{name}{n}", kind=kind) for name in ("Money", "Storage") for n, kind in ((1, "readWrite"), (2, "type"))], "x")
+    d.answers = []
+    tree, looks = d.window.tree, {}
+    for name, kind, text in (("Item", ("readOnly", False), "読み出し専用（マスターデータ）、複数の行"), ("InitialMoney", ("readOnly", True), "読み出し専用（マスターデータ）、1 行だけ"),
+                             ("Storage1", ("readWrite", False), "読み書き可能"), ("Money1", ("readWrite", True), "1 行だけ"),
+                             ("Storage2", ("type", False), "型だけを定義"), ("Money2", ("type", True), "型だけを定義"), ("ItemCategory", ("enum", False), "定数（列挙子）")):
         item = tree.find(name)
-        assert item.icon(0).cacheKey() == tree.icons[kind].cacheKey() and text in item.toolTip(0)
-        # 枠の色は種類ごとに違い、選んでいても変わらない
-        looks = {item.icon(0).pixmap(QSize(16, 16), 2, mode).toImage().pixelColor(14, 4).name() for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected)}
-        assert len(looks) == 1
-        frames |= looks
-    assert len(frames) == 3 and all(tree.find(group=g).icon(0).cacheKey() == tree.icons["folder"].cacheKey() for g in ("Enums",))
+        assert item.icon(0).cacheKey() == tree.icons[kind].cacheKey() and text in item.toolTip(0), name
+        # 選んでいても、色は変わらない
+        images = [item.icon(0).pixmap(QSize(16, 16), 2, mode).toImage() for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected)]
+        assert images[0] == images[1]
+        looks[kind] = images[0].pixelColor(14, 4).name(), bytes(images[0].constBits())
+    assert len({colour for colour, _ in looks.values()}) == 4 and len({data for _, data in looks.values()}) == 7
+    assert all(looks[kind, False][0] == looks[kind, True][0] for kind in ("readOnly", "readWrite", "type"))
+    assert tree.find(group="Enums").icon(0).cacheKey() == tree.icons["folder"].cacheKey()
 
 
 def test_table_menu_follows_the_tree(drive, sandbox):  # noqa: F811

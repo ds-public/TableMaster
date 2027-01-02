@@ -228,7 +228,7 @@ def test_rename_in_the_list(drive, sandbox):  # noqa: F811
     d = drive(sandbox)
     tree, find = d.window.tree, d.window.tree.find
     tree.waiting.setInterval(60)
-    assert find("Item").text(0).startswith("アイテム (2)") and find("Item").toolTip(0) == "ID: Item\n道具と装備の基本情報\n複数の行を持つテーブル"
+    assert find("Item").text(0).startswith("アイテム (2)") and find("Item").toolTip(0) == "ID: Item\n道具と装備の基本情報\n読み出し専用（マスターデータ）、複数の行"
     # 初めのクリックは開くだけで、もう一度のクリックで書き換えを始める
     click(d, find("Item"))
     assert d.window.tab.name == "Item" and not editor(d)
@@ -314,7 +314,7 @@ def test_table_dialog(drive, sandbox):  # noqa: F811
     d = drive(sandbox)
     form = tables.TableSettings(d.window, d.window.session.table("Item"))
     labels = [form.form.itemAt(n, QFormLayout.ItemRole.LabelRole).widget().text() for n in range(form.form.rowCount()) if form.form.itemAt(n, QFormLayout.ItemRole.LabelRole)]
-    assert labels == ["ID", "表示名", "説明", "グループ", "非推奨の文言", "出力先", "定義の共有元", "行数", "定数として出力", "定数の値"]
+    assert labels == ["ID", "表示名", "説明", "グループ", "非推奨の文言", "出力先", "種類", "行数", "定数の名前", "定数の値", "定義の共有元"]
     for name in ("", "アイテム", "a b", "1a"):
         form.name.setText(name)
         assert form.problem() == tables.IDS

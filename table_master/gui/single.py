@@ -80,7 +80,7 @@ class Single(Sheet):
         for row in rows:
             record, cell = self.record(row, 0)
             info, index = doc.cells[cell]
-            unused = not doc.table.outputs(info) or bool(info.lost)
+            unused = not doc.table.outputs(info) or bool(info.lost) or self.valueless
             for part, (_, item, _) in enumerate(PARTS):
                 box = QRect(self.x(part), self.y(row), self.lefts[part + 1] - self.lefts[part], self.row_height)
                 if item is None:
@@ -92,7 +92,7 @@ class Single(Sheet):
                     if found:
                         self.draw_problems(p, box, found, c)
                     continue
-                if unused:
+                if unused and not self.valueless:
                     p.fillRect(box, c["disabled"])
                 found = doc.system_marks.get((item, info.name))
                 if found:
