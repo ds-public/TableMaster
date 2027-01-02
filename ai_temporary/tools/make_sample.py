@@ -41,10 +41,13 @@ OWNED = dict(
     columns=[column("player_id", "long", "プレイヤー"), to("item_id", "アイテム", "Item"), column("count", "int", "個数", range=[0, 999], default=1)],
     primaryKey=dict(columns=["player_id", "item_id"]), secondaryKeys=[dict(name="by_item", columns=["item_id"])])
 
+# グループは、テーブルの種類ごとに分ける
+GROUPS = {"Enums": "列挙子", "GlobalData": "汎用データ", "MasterData": "読み出し専用のデータ", "MasterData/Constant": "読み出し専用のデータ（定数定義）", "PlayerData": "読み書き可能なデータ"}
+
 TABLES = dict(
     ItemCategory=enum("アイテム種別", "アイテムの大分類", ("None", "なし"), ("Goods", "道具"), ("Equipment", "装備"), ("Material", "素材")),
     Element=enum("属性", "攻撃と防御の属性", ("None", "無"), ("Fire", "火"), ("Water", "水"), ("Wind", "風")),
-    Item=("", dict(
+    Item=("MasterData", dict(
         name="アイテム", memo="道具、装備、素材の基本情報",
         columns=[
             column("id", "int", "識別子"),
@@ -72,30 +75,30 @@ TABLES = dict(
             (301, "銅の鉱石", 3, None, 30, None, 2.0, None, None, None, None),
             (302, "火の結晶", 3, "B", 300, None, None, None, None, None, None),
             (303, "水晶のかけら", 3, "B", 250, None, None, None, None, None, None)))),
-    Weapon=("", dict(
+    Weapon=("MasterData", dict(
         name="武器の性能", memo="アイテムのうち、武器だけが持つ情報",
         columns=[to("item_id", "アイテム", "Item"), column("attack", "short", "攻撃力", range=[0, 9999]), to("element", "属性", "Element", "display_name", default=0),
                  column("critical_rate", "double", "会心率", range=[0, 1], default=0.05)],
         primaryKey=dict(columns=["item_id"]), rows=rows(("item_id", "attack", "element", "critical_rate"), (201, 12, None, None), (202, 58, 1, 0.125)))),
-    Enemy=("", dict(
+    Enemy=("MasterData", dict(
         name="敵", columns=[
             column("id", "int", "識別子"), column("name", "string", "名称", localize=True, target="client"), column("hp", "int", "体力", range=[1, 999999]),
             to("weakness", "弱点の属性", "Element", "display_name", nullable=True), column("experience", "int", "経験値", default=0)],
         primaryKey=dict(columns=["id"]),
         rows=rows(("id", "name", "hp", "weakness", "experience"), (1, "スライム", 30, 1, 3), (2, "こうもり", 24, 3, 4), (3, "岩の番人", 480, 2, 120)))),
-    EnemyDrop=("", dict(
+    EnemyDrop=("MasterData", dict(
         name="敵が落とすアイテム", memo="確率をプレイヤーに知られないよう、サーバーだけに出力する", target="server",
         columns=[to("enemy_id", "敵", "Enemy"), to("item_id", "アイテム", "Item"), column("rate", "int", "確率", range=[0, 10000], description="10000 で 100%")],
         primaryKey=dict(columns=["enemy_id", "item_id"]),
         rows=rows(("enemy_id", "item_id", "rate"), (1, 101, 5000), (2, 101, 2500), (2, 302, 100), (3, 301, 10000), (3, 303, 1500)))),
-    InitialPlayer=("Player", dict(
+    InitialPlayer=("PlayerData", dict(
         name="プレイヤーの初期値", kind="readWrite", rowMode="single",
         columns=[column("money", "int", "所持金"), column("ticket", "int", "チケット", default=0), to("item_ids", "最初に持つアイテム", "Item", length=4, nullable=True)],
         rows=[dict(money=500, item_ids=[101, 101, 201, None])])),
-    OwnedItem=("Player", dict(name="所持アイテム", memo="持ち物と倉庫に共通の型", kind="type", **OWNED, rows=[])),
-    InventoryItem=("Player", dict(name="持ち物", memo="レコードはゲームが作る", kind="readWrite", definition="OwnedItem", rows=[])),
-    StorageItem=("Player", dict(name="倉庫", memo="持ち物と同じ型を使う", kind="readWrite", definition="OwnedItem", rows=[])),
-    GameRule=("", dict(
+    InventoryItem=("PlayerData", dict(name="持ち物", memo="レコードはゲームが作る", kind="readWrite", **OWNED, rows=[])),
+    StorageItem=("PlayerData", dict(name="倉庫", memo="持ち物と同じ形を使う", kind="readWrite", definition="InventoryItem", rows=[])),
+    Reward=("GlobalData", dict(name="報酬", memo="アイテムと個数を受け渡すための型", kind="type", columns=[to("item_id", "アイテム", "Item"), column("count", "int", "個数")], rows=[])),
+    GameRule=("MasterData/Constant", dict(
         name="ゲームの定数", memo="ゲーム全体で使う、変わらない値", rowMode="single",
         columns=[column("max_level", "int", "最大レベル"), column("max_money", "int", "所持金の上限"), column("escape_rate", "float", "逃げられる確率", range=[0, 1])],
         rows=[dict(max_level=99, max_money=9999999, escape_rate=0.5)])))
@@ -111,7 +114,7 @@ def make(folder):
     run("create-project", folder, "--display-name", "冒険の見本", "--description", "アイテム、武器、敵、プレイヤーの初期値を持つ、小さな RPG のデータ")
     operations = folder / "Operations.json"
     operations.write_text(json.dumps(dict(type="Operations", formatVersion=1, operations=[
-        dict(op="CreateTable", table=name, folder=place, data=data) for name, (place, data) in TABLES.items()]), ensure_ascii=False), "utf-8")
+        *(dict(op="CreateGroup", group=group, memo=memo) for group, memo in GROUPS.items()), *(dict(op="CreateTable", table=name, folder=place, data=data) for name, (place, data) in TABLES.items())]), ensure_ascii=False), "utf-8")
     try:
         run("apply", "--input", operations, "--message", "最初の版")
     finally:

@@ -558,6 +558,7 @@ def test_new_tables_are_valid(drive, sandbox, kind, mode, source):
     assert table.kind == ("readOnly" if kind == "enum" and source else kind)
     assert table.single == (source == "InitialMoney" if source else mode == "single" and kind != "enum")
     assert len(table.rows) == (table.single and kind != "type") and table.data.get("kind") == (None if table.kind in ("enum", "readOnly") else kind)
+    assert source or bool(table.keys) == (not table.single and kind != "type")
     d.do("save")
     assert sandbox.check()[0] == []
 

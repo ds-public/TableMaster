@@ -286,7 +286,7 @@ class Sheet(QAbstractScrollArea):
 
     @property
     def valueless(self):
-        """型だけを定義し、値を持たないテーブルか。"""
+        """型だけを定義し、値を編集できないテーブルか。"""
         return self.doc.table.kind == TYPE
 
     def ready(self):
@@ -346,13 +346,12 @@ class Sheet(QAbstractScrollArea):
         align = LEFT if column.type in ("string", "char") or column.reference else RIGHT
         p.drawText(box.adjusted(5, 0, -5, 0), align | MIDDLE, short(self.normal, self.doc.present(column, value), box.width() - 10))
 
-    @staticmethod
-    def tick(p, box, on, c):
-        """チェックボックス。None は、中間の状態とする。"""
+    def tick(self, p, box, on, c):
+        """チェックボックス。None は、中間の状態とする。値を編集できないテーブルでは、目立たない色にする。"""
         mark = QRect(0, 0, 11, 11)
         mark.moveCenter(box.center())
         p.setPen(QPen(c["weak"], 1))
-        p.setBrush(c["accent"] if on else c["field"])
+        p.setBrush(c["disabled" if self.valueless and not on else "off_text" if self.valueless else "accent" if on else "field"])
         p.drawRect(mark)
         p.setBrush(Qt.BrushStyle.NoBrush)
         if on is None:
@@ -491,6 +490,9 @@ class Sheet(QAbstractScrollArea):
             self.editor.begin(self.text(*self.current))
 
     def ask_system(self):
+        if reason := self.doc.settled(self.picked[0]):
+            self.complain(reason, box=self.system_rect(*self.picked))
+            return
         self.system_asked.emit(*self.picked, self.system_rect(*self.picked))
 
     def drop_down(self):
@@ -549,9 +551,9 @@ class Sheet(QAbstractScrollArea):
             lines.setdefault(place, {})[cell] = value
         return self.perform(self.doc.put(lines), label) if lines else False
 
-    def complain(self, text, row=None, column=None):
+    def complain(self, text, row=None, column=None, box=None):
         """理由を、セルのそばに示す。"""
-        box = self.rect(*((row, column) if row is not None else self.current))
+        box = box or self.rect(*((row, column) if row is not None else self.current))
         QToolTip.showText(self.viewport().mapToGlobal(box.bottomLeft()), text, self, QRect(), 6000)
 
     def commit(self):
@@ -619,7 +621,7 @@ class Sheet(QAbstractScrollArea):
         r0, r1, c0, c1 = self.region()
         if not self.doc.table.single:
             r1 = min(r1, len(self.doc.order) - 1)
-        if not self.writable() or r1 < r0:
+        if not self.doc.cells or self.picked is not None or r1 < r0:
             return False
         # ラベルの行は、値の並びを崩さないように除く。ラベルだけを選んでいれば、その文字を写す
         rows = [r for r in range(r0, r1 + 1) if self.heading(r) is None]
@@ -635,7 +637,7 @@ class Sheet(QAbstractScrollArea):
         return True
 
     def cut(self):
-        if self.copy():
+        if self.writable() and self.copy():
             self.clear("切り取り")
 
     def clear(self, label="値の削除"):

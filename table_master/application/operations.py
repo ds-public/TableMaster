@@ -7,7 +7,7 @@ from ..adapters.project import TABLES
 from ..core import groups, records, selection, types
 from ..core.forms import DISABLED, DUPLICATE, LABEL
 from ..core.problem import Problem, Problems
-from ..core.tables import NAME, RESERVED, SHARED, TYPE
+from ..core.tables import CHECK_ITEMS, NAME, RESERVED, SHARED, TYPE
 
 
 
@@ -96,13 +96,18 @@ def folder_of(table):
 
 def create_table(edit, table, data, folder=""):
     file = locate(edit, fresh(edit, table), folder)
+    if data.get("kind") == TYPE:
+        if "primaryKey" in data or "secondaryKeys" in data:
+            raise settled(table)
+        for column in data.get("columns", ()):
+            unchecked(table, column)
     # 種類、版、レコードは省略できるようにする
     rows = data.get("rows", [])
     if not isinstance(rows, list):
         raise wrong("rows は、レコードの配列にしてください。", table=table)
     edit.create(table, file, edit.checked(table, dict(type="Table", formatVersion=1) | data), rows)
     if rows:
-        fillable(edit.catalog.tables[table])
+        editable(edit.catalog.tables[table])
     distinct(edit, table)
 
 
@@ -282,11 +287,8 @@ def set_table(edit, table, values):
         data |= {k: copy.deepcopy(source.source.data[k]) for k in SHARED if k in source.source.data}
     elif values.get("definition") is not None:
         data = {k: v for k, v in data.items() if k not in SHARED}
-    data = merged(data, values)
-    if data.get("kind") == TYPE and source.kind != TYPE and edit.catalog.usable(table) and (count := len(records.data(edit.table(table).rows))):
-        edit.confirm(f"型だけを定義するテーブルは値を持たないため、{table} の {count} 件を削除します。", table=table, value=TYPE)
-        edit.delete_rows(source, range(len(source.rows)))
-    edit.define(table, data)
+    # 型だけの定義に変えても、キー、検査、レコードは残し、ほかの種類に戻したときに使えるようにする
+    edit.define(table, merged(data, values))
     if edit.catalog.tables[table].title != source.title:
         distinct(edit, table)
 
@@ -299,6 +301,25 @@ def owned(edit, table):
     found = edit.known(table)
     if "definition" in found.data:
         raise wrong(f"{table} は {found.data['definition']} の定義を共有しているため、カラムとキーを変えられません。共有元を変えてください。", table=table)
+    return found
+
+
+def settled(table, column=None):
+    return wrong(f"{table} は、型だけを定義するテーブルです。キーと検査は設定できません。SetTable で kind を変えると、設定できます。",
+                 table=table, **(dict(column=column) if column else {}))
+
+
+def unchecked(table, column):
+    """型だけを定義するテーブルのカラムに、検査の設定がないことを確かめる。"""
+    if isinstance(column, dict) and any(column.get(key) is not None for key in CHECK_ITEMS):
+        raise settled(table, column.get("name"))
+
+
+def keyed(edit, table):
+    """キーを変えるテーブル。"""
+    found = owned(edit, table)
+    if found.kind == TYPE:
+        raise settled(table)
     return found
 
 
@@ -328,6 +349,8 @@ def add_column(edit, table, column, before=None):
     table = owned(edit, table)
     columns = list(table.data.get("columns", ()))
     fresh_column(table, column.get("name"))
+    if table.kind == TYPE:
+        unchecked(table.name, column)
     columns.insert(len(columns) if before is None else column_place(table, before), column)
     redefine_columns(edit, table, columns)
 
@@ -348,7 +371,9 @@ def set_column(edit, table, name, values):
         values.setdefault("lostReference", None)
     elif "reference" in values and "reference" in columns[place]:
         values["type"] = table.columns[place].type
-    columns[place] = merged(columns[place], values)
+    old, columns[place] = columns[place], merged(columns[place], values)
+    if table.kind == TYPE and any(old.get(key) != columns[place].get(key) for key in CHECK_ITEMS):
+        raise settled(table.name, name)
     redefine_columns(edit, table, columns)
 
 
@@ -396,12 +421,12 @@ def delete_column(edit, table, name):
 
 
 def set_primary_key(edit, table, key):
-    table = owned(edit, table)
+    table = keyed(edit, table)
     reduce(edit, table, merged(table.data, dict(primaryKey=key)))
 
 
 def set_secondary_key(edit, table, name, key, to=None):
-    table = owned(edit, table)
+    table = keyed(edit, table)
     keys = list(table.data.get("secondaryKeys", ()))
     place = next((n for n, k in enumerate(keys) if k["name"] == name), None)
     if place is None and (key is None or to is not None):
@@ -422,21 +447,20 @@ def set_secondary_key(edit, table, name, key, to=None):
 # ---- レコード
 
 
-def fillable(table):
-    """レコードを持てる種類であることを確かめる。"""
+def editable(table):
+    """レコードを変えられる種類のテーブル。"""
     if table.kind == TYPE:
-        raise wrong(f"{table.name} は、型だけを定義するテーブルです。レコードは加えられません。", table=table.name)
+        raise wrong(f"{table.name} は、型だけを定義するテーブルです。レコードは変えられません。SetTable で kind を変えると、編集できます。", table=table.name)
+    return table
 
 
 def put_rows(edit, table, rows, mode="upsert", before=None, allowDuplicates=False):
     """allowDuplicates では、キーが重なるレコードも加え、直すまで無効として扱う。"""
-    table = edit.table(table)
+    table = editable(edit.table(table))
     if allowDuplicates and mode != "insert":
         raise wrong("allowDuplicates は、insert だけで使えます。")
     if mode == "replace" and before is not None:
         raise wrong("replace では、before を指定できません。")
-    if rows:
-        fillable(table)
     problems = []
     items = records.read(table, rows, problems.append)
     if problems:
@@ -528,12 +552,13 @@ def read_key(table, item):
 
 
 def set_cells(edit, table, values, keys=None, rows=None):
-    table = edit.table(table)
+    table = editable(edit.table(table))
     assign(edit, table, select(edit, table, keys, rows), values)
 
 
 def assign(edit, table, numbers, values):
     """選んだレコードの値を変える。values の名前には、配列の要素（name[0]）も使える。"""
+    editable(table)
     whole, elements = {}, {}
     for label, value in values.items():
         name, index = selection.read_label(table, label)
@@ -562,7 +587,7 @@ def assign(edit, table, numbers, values):
 
 def move_rows(edit, table, before, keys=None, rows=None):
     """選んだレコードを、今の順番のまま、before の行の前へ移す。"""
-    table = edit.table(table)
+    table = editable(edit.table(table))
     numbers, place = set(select(edit, table, keys, rows)), _position(table, before)
     moved = [row for n, row in enumerate(table.rows) if n in numbers]
     head, tail = ([row for n, row in enumerate(table.rows) if n not in numbers and (n < place) == first] for first in (True, False))
@@ -574,7 +599,7 @@ def sort_rows(edit, table, by):
 
     ラベルがあれば、ラベルを動かさず、ラベルで区切った範囲ごとに並べ替える。
     """
-    table = edit.table(table)
+    table = editable(edit.table(table))
     keys = []
     for item in by:
         column = table.column[(table.source or table).data["columns"][column_place(table.source or table, item["column"])]["name"]]
@@ -595,27 +620,28 @@ def sort_rows(edit, table, by):
 
 
 def delete_rows(edit, table, keys=None, rows=None):
-    table = edit.table(table)
+    table = editable(edit.table(table))
     edit.delete_rows(table, select(edit, table, keys, rows))
 
 
 def switch_rows(edit, table, numbers, enabled):
     """ラベルの行は対象にしない。"""
+    editable(table)
     edit.update(table, [(row, {DISABLED: None if enabled else True}) for row in records.data(table.rows[n] for n in numbers)])
 
 
 def disable_rows(edit, table, keys=None, rows=None):
-    table = edit.table(table)
+    table = editable(edit.table(table))
     switch_rows(edit, table, select(edit, table, keys, rows), False)
 
 
 def enable_rows(edit, table, keys=None, rows=None):
-    table = edit.table(table)
+    table = editable(edit.table(table))
     switch_rows(edit, table, select(edit, table, keys, rows), True)
 
 
 def set_label(edit, table, rows, label):
-    table = edit.table(table)
+    table = editable(edit.table(table))
     numbers = select(edit, table, None, rows)
     if other := [n for n in numbers if LABEL not in table.rows[n]]:
         raise wrong(f"{other[0] + 1} 行目はラベルではありません。ラベルは PutRows で加えてください。", table=table.name, row=other[0] + 1)
@@ -627,7 +653,7 @@ def set_label(edit, table, rows, label):
 
 
 def change_key(edit, table, to, **options):
-    table = edit.table(table)
+    table = editable(edit.table(table))
     old, new = read_key(table, options["from"]), read_key(table, to)
     number = edit.find(table, [old])[0]
     if old == new:

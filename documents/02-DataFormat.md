@@ -108,7 +108,7 @@
 | `columns` | ○ | カラムの配列。順番は画面とバイナリの列の順になる。1～256 個。`definition` があるときは書かない |
 | `primaryKey` | | `{ "columns": [ カラム名 ], "unique": true }`。`unique` の既定は `true` |
 | `secondaryKeys` | | `{ "name": 名前, "columns": [ カラム名 ], "unique": false }` の配列。`unique` の既定は `false` |
-| `rows` | ○ | レコードの配列。必ず最後に書く。`kind` が `type` なら空にする |
+| `rows` | ○ | レコードの配列。必ず最後に書く。`kind` が `type` なら使わない |
 
 `rows` を最後に置くのは、定義だけが必要なときに、ファイルの先頭部分を読めば済むようにするためである。先頭部分だけで読み取れない場合は、全体を読む。
 

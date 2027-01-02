@@ -1,9 +1,9 @@
 {
 	"type": "Table",
 	"formatVersion": 1,
-	"name": "所持アイテム",
-	"memo": "持ち物と倉庫に共通の型",
-	"kind": "type",
+	"name": "持ち物",
+	"memo": "レコードはゲームが作る",
+	"kind": "readWrite",
 	"columns": [
 		{ "name": "player_id", "type": "long", "displayName": "プレイヤー" },
 		{ "name": "item_id", "reference": { "table": "Item", "column": "id", "display": "name" }, "displayName": "アイテム" },

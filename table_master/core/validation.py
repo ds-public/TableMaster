@@ -60,7 +60,7 @@ def _check_definition(catalog, table):
                 yield found("OBSOLETE_REFERENCE", f"{column.name} が、非推奨の {other.name}.{target.name} を参照しています。", column.name)
         if column.type == "ulong" and column.default is not None and column.default > types.LONG_MAXIMUM:
             yield found("LARGE_ULONG", f"{column.name} の既定値が、long の最大値を超えています。", column.name)
-    for key in table.keys:
+    for key in table.keys if table.kind != TYPE else ():
         if missing := [o for o in table.outputs() if o not in table.key_outputs(key)]:
             if key.primary:
                 yield found("KEY_NOT_EXPORTED", f"プライマリーキーの一部のカラムが、{names(missing)}に出力されません。")
@@ -114,6 +114,9 @@ def check_records(catalog, table, only=None):
 
     only に名前を挙げると、そのカラムだけを調べ、キーと件数は調べない。
     """
+    if table.kind == TYPE:
+        # 残してあるレコードは、使わず、出力もしない
+        return []
     found, common, exported_table = [], [], bool(table.outputs())
     active = [records.enabled(row) for row in table.rows]
     lines = [(number, row) for number, row in enumerate(table.rows) if LABEL not in row]
@@ -128,11 +131,7 @@ def check_records(catalog, table, only=None):
     if only is None and len(rows) > MAXIMUM_ROWS:
         common.append((Problem("SCALE_EXCEEDED", f"レコードが {len(rows)} 件あります。{MAXIMUM_ROWS} 件以下を想定しています。",
                                table=table.name, value=len(rows)), False))
-    if only is None and table.kind == TYPE:
-        if lines:
-            common.append((Problem("TYPE_WITH_ROWS", f"型だけを定義するテーブルに、{len(lines)} 行あります。行を削除するか、種類を変えてください。",
-                                   table=table.name, value=len(lines)), exported_table))
-    elif only is None and table.single and sum(active) != 1:
+    if only is None and table.single and sum(active) != 1:
         common.append((Problem("SINGLE_ROW_COUNT", f"有効なレコードが {sum(active)} 件あります。1 件だけにしてください。",
                                table=table.name, value=sum(active)), exported_table))
     for column in table.columns:

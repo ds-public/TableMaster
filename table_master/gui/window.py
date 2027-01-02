@@ -2,7 +2,7 @@
 
 import traceback
 
-from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QSplitter, QTabBar, QTabWidget, QVBoxLayout, QWidget)
@@ -26,7 +26,7 @@ from .single import Single
 from .system import open_popup
 from .texts import Texts
 from .tips import SWITCH, Tips, attach, watch
-from .tree import GROUP, NAME, TITLE, Side, Tree
+from .tree import GROUP, NAME, TITLE, Side, Tree, kind_of
 from .work_lock import WorkLock
 
 SHOWN = 10
@@ -102,7 +102,7 @@ class Window(QMainWindow):
         self.tree.currentItemChanged.connect(lambda *_: self.update_targets())
         self.side = Side(self.search, self.tree)
         self.side.folded.connect(self.fold_side)
-        self.tabs = QTabWidget(tabsClosable=True, movable=True, documentMode=True)
+        self.tabs = QTabWidget(tabsClosable=True, movable=True, documentMode=True, iconSize=QSize(16, 16))
         self.tabs.tabBar().setToolTip("開いているテーブルです。* は、未保存の変更があることを示します\nドラッグすると、並び順を変えます。右クリックで、まとめて閉じられます")
         self.tabs.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabs.tabBar().customContextMenuRequested.connect(self.open_tab_menu)
@@ -540,6 +540,13 @@ class Window(QMainWindow):
         self.catalog = self.session and self.session.catalog
         self.tree.fill(self.catalog, self.session and self.session.count)
         self.narrow(self.search.text())
+        self.mark_tabs()
+
+    def mark_tabs(self):
+        """タブに、一覧と同じ、種類の印を付ける。"""
+        for number, tab in enumerate(self.pages()):
+            if self.catalog and (table := self.catalog.tables.get(tab.name)):
+                self.tabs.setTabIcon(number, self.tree.icons[kind_of(table)])
 
     def narrow(self, text):
         def visit(item):
@@ -573,6 +580,7 @@ class Window(QMainWindow):
     def add_tab(self, name):
         tab = Tab(name)
         place = self.tabs.addTab(tab, self.title(name))
+        self.mark_tabs()
         for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
             # 閉じるボタンは Qt が作る
             if button := self.tabs.tabBar().tabButton(place, side):
@@ -1545,6 +1553,7 @@ class Window(QMainWindow):
         for number, page in enumerate(self.pages()):
             self.tabs.setTabText(number, self.title(page.name) + (" *" if page.name in dirty else ""))
             self.tabs.setTabToolTip(number, page.name)
+        self.mark_tabs()
         count = len(dirty - {groups.LAYOUT})
         self.unsaved.setText(f"未保存 {count} テーブル" if count else "未保存 グループと並び順" if dirty else "")
         self.setWindowTitle(f"{self.session.title}{' *' if dirty else ''}　TableMaster")
@@ -1555,12 +1564,15 @@ class Window(QMainWindow):
         session, sheet = self.session, self.sheet
         grid = sheet if isinstance(sheet, Grid) else None
         filled = bool(sheet) and not sheet.valueless
-        for key in ("cut", "copy", "paste", "clear", "fill_down", "sequence", "find", "replace"):
+        for key in ("cut", "paste", "clear", "fill_down", "sequence", "replace"):
             self.actions_[key].setEnabled(filled)
-        for key in ("insert_rows", "insert_copied", "duplicate_rows", "insert_label", "hide", "stripe", "freeze"):
+        # 値を編集できないテーブルに残っている行も、写すことと探すことはできる
+        for key in ("copy", "find"):
+            self.actions_[key].setEnabled(bool(sheet and (filled or sheet.rows())))
+        for key in ("insert_rows", "insert_copied", "duplicate_rows", "insert_label", "delete_rows", "stripe"):
             self.actions_[key].setEnabled(bool(grid) and filled)
-        # 直接書かれた行が残っていれば、消せるようにする
-        self.actions_["delete_rows"].setEnabled(bool(grid and grid.rows()))
+        for key in ("hide", "freeze"):
+            self.actions_[key].setEnabled(bool(grid and (filled or grid.rows())))
         self.actions_["fold"].setEnabled(bool(grid))
         column = self.column()
         own = bool(column) and "definition" not in sheet.doc.table.data
@@ -1568,7 +1580,7 @@ class Window(QMainWindow):
             self.actions_[key].setEnabled(own)
         self.actions_["insert_column"].setEnabled(own and self.taken_column() is not None)
         for item in range(len(LABELS)):
-            self.actions_[f"system{item}"].setEnabled(bool(column) and (item != 1 or bool(grid)))
+            self.actions_[f"system{item}"].setEnabled(bool(column) and (item != 1 or bool(grid)) and not sheet.doc.settled(item))
         for key in ("new_table", "new_group", "export", "texts", "history", "recovery", "reload"):
             self.actions_[key].setEnabled(bool(session))
         switchable = grid.switchable(grid.chosen_rows()) if grid else []

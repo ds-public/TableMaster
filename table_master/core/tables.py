@@ -12,6 +12,8 @@ NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 OUTPUTS = ("client", "server")
 # テーブルの種類。ENUM は、constants があることで決まり、kind には書かない
 ENUM, TYPE, READ_ONLY, READ_WRITE = "enum", "type", "readOnly", "readWrite"
+# システム行の「検査」で設定する項目
+CHECK_ITEMS = ("range", "maxLength", "default", "localize")
 # Windows が、拡張子を付けても特別に扱う場合があるファイル名
 RESERVED = {"con", "prn", "aux", "nul", *(f"{n}{i}" for n in ("com", "lpt") for i in range(1, 10))}
 # 定義を共有するテーブルに書けない項目

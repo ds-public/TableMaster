@@ -77,7 +77,7 @@ class Grid(Sheet):
         return min(300, max(48, width, *(normal.horizontalAdvance(text) + 14 for text in values or {""})))
 
     def rows(self):
-        # 最後に、新しいレコードを入力するための行を置く。値を持たないテーブルには置かない
+        # 最後に、新しいレコードを入力するための行を置く。値を編集できないテーブルには置かない
         if self.valueless:
             return len(self.doc.order)
         return len(self.doc.order) + 1 if self.doc.cells else 0
@@ -347,7 +347,7 @@ class Grid(Sheet):
         for column in columns:
             info = doc.cells[column][0]
             x, width = self.x(column), self.lefts[column + 1] - self.lefts[column]
-            unused = not table.outputs(info) or bool(info.lost)
+            unused = not table.outputs(info) or bool(info.lost) or self.valueless
             if unused:
                 p.fillRect(QRect(x, self.top, width, bottom - self.top), c["disabled"])
             for row, record in lines:
@@ -424,6 +424,8 @@ class Grid(Sheet):
                 continue
             if not real:
                 p.fillRect(QRect(0, y, SIDE, self.row_height), c["append"])
+            elif self.valueless:
+                p.fillRect(QRect(0, y, SIDE, self.row_height), c["disabled"])
             if r0 <= row <= r1 and self.picked is None:
                 p.fillRect(QRect(0, y, NUMBER, self.row_height), c["select"])
             p.setPen(c["text"] if r0 <= row <= r1 else c["weak"])
@@ -454,6 +456,8 @@ class Grid(Sheet):
             box = QRect(seen + 5, y, right - seen - 8, self.system_height)
             if self.picked == (item, whole) or item == 5 and chosen and self.picked is None:
                 p.fillRect(QRect(x, y, right - x, self.system_height), c["select"])
+            elif self.doc.settled(item):
+                p.fillRect(QRect(x, y, right - x, self.system_height), c["disabled"])
             elif item == 5 and self.doc.table.outputs(info):
                 p.fillRect(QRect(x, y, right - x, self.system_height), c["heading"])
             font = self.bold if item == 5 else self.small
@@ -628,9 +632,14 @@ class Grid(Sheet):
 
     def switchable(self, rows):
         """有効か無効かを変えられる行。ラベルの行と、キーを直すまで有効にできない行を除く。"""
+        if self.valueless:
+            return []
         return [row for row in rows if self.heading(row) is None and self.doc.order[row] not in self.doc.repeated]
 
     def switch(self, rows, enabled):
+        if self.valueless:
+            self.complain(document.VALUELESS, rows[0], 0)
+            return
         repeated = [row for row in rows if self.doc.order[row] in self.doc.repeated]
         if repeated and len(repeated) == len(rows):
             self.complain(document.REPEATED, repeated[0], 0)
@@ -741,7 +750,7 @@ class Grid(Sheet):
     def press_number(self, row, extend):
         rows = self.chosen_rows()
         self.picked = None
-        if not extend and self.whole_rows() and row in rows and len(self.doc.order) > 1 and not self.doc.viewing:
+        if not extend and self.whole_rows() and row in rows and len(self.doc.order) > 1 and not self.doc.viewing and not self.valueless:
             self.drag = ("move", rows, row)
             return
         self.select_range((self.current[0] if extend else row, 0), (row, self.columns() - 1))
@@ -845,6 +854,8 @@ class Grid(Sheet):
                 return "ここをクリックすると、次のラベルまでの行をたたむか、開きます" if x < FOLD else f"{self.row_label(row)}。次のラベルまでに、有効な行が {self.doc.amount(row)} 行あります"
             if row >= len(self.doc.order):
                 return "ここをクリックすると、既定値の行を最後に加えます\nプライマリーキーが 1 ずつ増える連番なら、次の値を入れます"
+            if self.valueless:
+                return document.VALUELESS
             if x >= NUMBER and self.doc.order[row] in self.doc.repeated:
                 return document.REPEATED
             return "有効なレコードだけを出力します" if x >= NUMBER else "選んだ行をドラッグすると、順番を変えます" if not self.doc.viewing else ""
@@ -882,6 +893,8 @@ class Grid(Sheet):
 
 def describe_system(doc, info, item):
     text, _ = document.system(doc.table, info, item)
+    if reason := doc.settled(item):
+        text = "\n".join(filter(None, (text, reason)))
     if item == 2 and "obsolete" in info.data:
         text = mark(text, "obsolete")
     lines = [text, *(("エラー: " if stops else "警告: ") + str(problem) for problem, stops in doc.system_marks.get((item, info.name), ()))]

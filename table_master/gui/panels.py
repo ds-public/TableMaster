@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 from ..adapters.settings import SCALES
 from ..core import records, types
 from ..core.forms import DUPLICATE
+from ..core.tables import TYPE
 from . import document
 from .tips import Dialog
 
@@ -220,7 +221,7 @@ class Bar(QWidget):
         parts = [f"並べ替え: {title(doc.sort[0])} {'▼' if doc.sort[1] else '▲'}"] if doc.sort else []
         parts += [f"絞り込み: {'、'.join(map(title, doc.filters))}"] if doc.filters else []
         self.state.setText("　".join(parts))
-        self.fix.setVisible(bool(doc.sort) and doc.cells[doc.sort[0]][1] is None)
+        self.fix.setVisible(bool(doc.sort) and doc.table.kind != TYPE and doc.cells[doc.sort[0]][1] is None)
         self.clear.setVisible(bool(parts))
         rows, repeated = records.data(doc.table.rows[n] for n in doc.order), len(doc.repeated)
         total, seen = len(records.data(doc.table.rows)), len(rows)

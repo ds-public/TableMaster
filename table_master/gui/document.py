@@ -13,7 +13,8 @@ LABELS = ("出力先", "キー", "名前", "型", "検査", "表示名")
 BLANK = "（空欄）"
 UNKNOWN = "不明"
 REPEATED = "ユニークなキーが重複しているため、無効な行として扱っています。キーを直すと、ほかのカラムも入力できます"
-VALUELESS = "型だけを定義するテーブルのため、値を持ちません。値を入れるには、「テーブルの設定」で種類を変えてください"
+VALUELESS = "型だけを定義するテーブルのため、値は編集できません。編集するには、「テーブルの設定」で種類を変えてください"
+SETTLED = "型だけを定義するテーブルのため、キーと検査は設定できません。設定するには、「テーブルの設定」で種類を変えてください"
 LOST = "型が「不明」のため、入力できません。システム行の「型」で、型か参照先を選んでください"
 
 
@@ -253,6 +254,10 @@ class Document:
                 hidden = range(number, self.sections[number][0]) if number in self.sections and self.is_closed(place) else (number,)
                 result |= dict.fromkeys(n + 1 for n in hidden)
         return list(result)
+
+    def settled(self, item):
+        """設定できないシステム行なら、その理由。"""
+        return SETTLED if self.table.kind == TYPE and item in (1, 4) else None
 
     def locked(self, place, cell):
         """入力できないセルなら、その理由。"""

@@ -3,8 +3,8 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
-from ..core import groups, types
-from ..core.tables import ENUM, NAME, READ_ONLY, TYPE
+from ..core import groups, records, types
+from ..core.tables import CHECK_ITEMS, ENUM, NAME, READ_ONLY, TYPE
 from .forms import KINDS, TypeForm, combo, fill, targets, titled
 from .panels import buttons
 from .system import NAMES, Memo, difference
@@ -67,7 +67,7 @@ class TableForm(Form):
 
     def kind_fields(self, kind, single):
         self.kind = combo((), None, "")
-        about(self.kind, "テーブルの使い方。コードの作られ方が変わります\n・定数（列挙子）: 名前と番号の一覧\n・型だけを定義: 汎用のデータの型。値の行を持ちません\n"
+        about(self.kind, "テーブルの使い方。コードの作られ方が変わります\n・定数（列挙子）: 名前と番号の一覧\n・型だけを定義: 汎用のデータの型。キー、検査、値は使いません\n"
                          "・読み出し専用: ゲーム中に変わらないデータ。1 行だけなら、定数の定義に使います\n・読み書き可能: ゲーム中に変わるデータ。行は初期値です")
         self.mode = combo(ROW_MODES, "single" if single else None)
         about(self.mode, "1 行だけのテーブルは、設定値などを縦に並べて編集します")
@@ -133,7 +133,7 @@ class NewTable(TableForm):
         kind, single, source = self.kind.currentData(), self.mode.currentData() is not None, self.source.currentData()
         data = (dict(definition=source) if source else ENUM_DATA if kind == ENUM else
                 dict(rowMode="single", columns=[dict(name="value", type="int")]) if single else
-                dict(columns=[dict(name="id", type="int")], primaryKey=dict(columns=["id"])))
+                dict(columns=[dict(name="id", type="int")]) | ({} if kind == TYPE else dict(primaryKey=dict(columns=["id"]))))
         head = dict(name=self.shown.text().strip(), memo=self.memo.toPlainText().strip(), kind=written(kind))
         # 1 行だけのテーブルは、はじめから 1 行を持たせ、空欄を検査で示す
         rows = dict(rows=[{}]) if single and kind != TYPE else {}
@@ -278,7 +278,7 @@ class TableSettings(TableForm):
             values |= dict(rowMode=self.mode.currentData(), constants=dict(name=self.constant.currentData(), value=self.value.currentData()) if kind == ENUM else None)
         values = difference(now, values)
         # 値を持てるようにした 1 行だけのテーブルには、1 行を持たせる
-        filled = [dict(op="PutRows", table=name, mode="insert", rows=[{}])] if table.kind == TYPE != kind and self.mode.currentData() else []
+        filled = [dict(op="PutRows", table=name, mode="insert", rows=[{}])] if table.kind == TYPE != kind and self.mode.currentData() and not records.data(table.rows) else []
         return items + ([dict(op="SetTable", table=name, values=values)] if values else []) + filled
 
 
@@ -330,7 +330,7 @@ class CopyColumn(Form):
         used = {c.name.lower() for c in self.table.columns}
         self.name = QLineEdit(next(n for n in (f"{self.column.name[:58]}{i}" for i in range(2, 9999)) if n.lower() not in used), maxLength=64,
                               toolTip="コードで使う名前")
-        self.only = QCheckBox("設定だけを複製する", toolTip="レコードの値を写しません")
+        self.only = QCheckBox("設定だけを複製する", toolTip="レコードの値を写しません", checked=self.table.kind == TYPE, enabled=self.table.kind != TYPE)
         self.form.addRow("元のカラム", QLabel(self.column.name))
         self.form.addRow("新しい名前", self.name)
         self.form.addRow("", self.only)
@@ -345,6 +345,8 @@ class CopyColumn(Form):
         # 型が不明なカラムには値を書けないため、値を写してから不明にする
         source, lost = self.column.canonical(), self.column.lost
         source.pop("lostReference", None)
+        if self.table.kind == TYPE:
+            source = {k: v for k, v in source.items() if k not in CHECK_ITEMS}
         item = dict(op="AddColumn", table=self.table.name, column=source | dict(name=self.made))
         items, values = [item | (dict(before=before) if before else {})], {}
         if not self.only.isChecked():

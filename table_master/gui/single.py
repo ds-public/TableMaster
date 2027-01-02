@@ -92,7 +92,7 @@ class Single(Sheet):
                     if found:
                         self.draw_problems(p, box, found, c)
                     continue
-                if unused and not self.valueless:
+                if unused and not self.valueless or doc.settled(item):
                     p.fillRect(box, c["disabled"])
                 found = doc.system_marks.get((item, info.name))
                 if found:

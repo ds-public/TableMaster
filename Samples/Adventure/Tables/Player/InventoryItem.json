@@ -1,9 +1,0 @@
-{
-	"type": "Table",
-	"formatVersion": 1,
-	"name": "持ち物",
-	"memo": "レコードはゲームが作る",
-	"kind": "readWrite",
-	"definition": "OwnedItem",
-	"rows": []
-}

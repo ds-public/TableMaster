@@ -2,5 +2,12 @@
 	"type": "TableProject",
 	"formatVersion": 1,
 	"displayName": "冒険の見本",
-	"description": "アイテム、武器、敵、プレイヤーの初期値を持つ、小さな RPG のデータ"
+	"description": "アイテム、武器、敵、プレイヤーの初期値を持つ、小さな RPG のデータ",
+	"groups": [
+		{ "id": "Enums", "memo": "列挙子" },
+		{ "id": "GlobalData", "memo": "汎用データ" },
+		{ "id": "MasterData", "memo": "読み出し専用のデータ" },
+		{ "id": "MasterData/Constant", "memo": "読み出し専用のデータ（定数定義）" },
+		{ "id": "PlayerData", "memo": "読み書き可能なデータ" }
+	]
 }

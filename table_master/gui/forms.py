@@ -36,7 +36,7 @@ def targets(value, inherit=None):
 
 
 # テーブルの種類と、画面に示す名前
-KINDS = {tables.ENUM: "定数（列挙子）", TYPE: "型だけを定義（値を持たない）", tables.READ_ONLY: "読み出し専用（マスターデータ）", tables.READ_WRITE: "読み書き可能（ユーザーデータ）"}
+KINDS = {tables.ENUM: "定数（列挙子）", TYPE: "型だけを定義（汎用データ）", tables.READ_ONLY: "読み出し専用（マスターデータ）", tables.READ_WRITE: "読み書き可能（ユーザーデータ）"}
 
 
 def titled(table):

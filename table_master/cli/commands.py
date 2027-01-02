@@ -147,7 +147,7 @@ def on_rows(act):
     def run(args, warnings):
         def action(edit):
             table = edit.table(args.target)
-            act(edit, table, chosen(args, table))
+            act(edit, operations.editable(table), chosen(args, table))
         return change(args, warnings, action)
     return run
 

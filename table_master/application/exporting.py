@@ -64,7 +64,8 @@ def schema(project, target, tables, digest):
             if source.reference:
                 entry["reference"] = {k: source.reference[k] for k in ("table", "column")}
             data["columns"].append(entry)
-        data["keys"] = [dict(name=k.name, primary=not k.name, unique=k.unique, columns=[item.columns[n].name for n in k.columns]) for k in item.keys]
+        data["keys"] = [dict(name=k.name, primary=not k.name, unique=k.unique, columns=[item.columns[n].name for n in k.columns])
+                        for k in item.keys if table.kind != TYPE]
         if table.constants:
             # 名前か値のカラムを出力しない場合は、内容が漏れないように、定数も含めない
             found = {c.name: c.values for c in item.columns}

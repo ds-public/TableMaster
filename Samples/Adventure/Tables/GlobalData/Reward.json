@@ -1,0 +1,12 @@
+{
+	"type": "Table",
+	"formatVersion": 1,
+	"name": "報酬",
+	"memo": "アイテムと個数を受け渡すための型",
+	"kind": "type",
+	"columns": [
+		{ "name": "item_id", "reference": { "table": "Item", "column": "id", "display": "name" }, "displayName": "アイテム" },
+		{ "name": "count", "type": "int", "displayName": "個数" }
+	],
+	"rows": []
+}

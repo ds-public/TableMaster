@@ -27,6 +27,9 @@ def test_sample_contents():
     tables = project.catalog.tables
     project.load(*tables)
     assert {(t.kind, t.single) for t in tables.values()} >= {("enum", False), ("type", False), ("readOnly", False), ("readOnly", True), ("readWrite", False), ("readWrite", True)}
+    # グループは、種類ごとに分かれている
+    places = {"enum": "Enums", "type": "GlobalData", "readOnly": "MasterData", "readWrite": "PlayerData"}
+    assert all(t.file == f"Tables/{places[t.kind]}{'/Constant' if t.kind == 'readOnly' and t.single else ''}/{t.name}.json" for t in tables.values())
     assert any(t.source is not t and t.source for t in tables.values())
     columns = [(t.name, c) for t in tables.values() for c in t.columns]
     assert any(c.length for _, c in columns) and any(c.reference and c.reference["table"] == name for name, c in columns)

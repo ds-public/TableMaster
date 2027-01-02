@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QMenu, QPushButton
 from conftest import table
 from table_master import VERSION
 from table_master.adapters import settings, view
-from table_master.gui import help, theme, window
+from table_master.gui import help, theme, tree as tree_module, window
 from table_master.gui.grid import SIDE
 from table_master.gui.sheet import ROW, SYSTEM, Sheet
 from test_editing import KEY
@@ -192,6 +192,29 @@ def test_kind_marks(drive, sandbox):  # noqa: F811
     assert tree.find(group="Enums").icon(0).cacheKey() == tree.icons["folder"].cacheKey()
 
 
+def test_tab_marks(drive, sandbox):  # noqa: F811
+    """タブの印は、一覧と同じものにし、種類や配色の変更に合わせる。"""
+    d = drive(sandbox)
+    w = d.window
+    for name in ("Item", "ItemCategory", "InitialMoney"):
+        d.open(name)
+
+    def same(**kinds):
+        for number, page in enumerate(w.pages()):
+            kind = tree_module.kind_of(w.session.catalog.tables[page.name])
+            assert w.tabs.tabIcon(number).cacheKey() == w.tree.icons[kind].cacheKey() and kinds.get(page.name, kind[0]) == kind[0]
+    same(Item="readOnly", ItemCategory="enum", InitialMoney="readOnly")
+    w.apply([dict(op="SetTable", table="InitialMoney", values=dict(kind="readWrite"))], "x")
+    same(InitialMoney="readWrite")
+    d.do("undo")
+    same(InitialMoney="readOnly")
+    w.change_theme("light" if theme.current == "dark" else "dark")
+    same()
+    w.tabs.tabBar().moveTab(0, 2)
+    w.refresh()
+    same()
+
+
 def test_table_menu_follows_the_tree(drive, sandbox):  # noqa: F811
     d = drive(sandbox)
     w, keys = d.window, ("set_table", "copy_table", "delete_table", "table_uses")
@@ -344,7 +367,7 @@ def test_about(drive, sandbox):  # noqa: F811
     w.actions_["about"].trigger()
     about = seen[0]
     texts = [label.text() for label in about.findChildren(QLabel)]
-    assert {"TableMaster", f"Version {VERSION}", "MIT", "Copyright (c) 2026 DS-Works"} <= set(texts) and VERSION == "0.2.0"
+    assert {"TableMaster", f"Version {VERSION}", "MIT", "Copyright (c) 2026 DS-Works"} <= set(texts) and VERSION == "0.2.5"
     assert f"<h2>Version {VERSION}</h2>" in (help.ROOT / "ReleaseNote/index.html").read_text("utf-8")
     about.license.click()
     pages = [seen[1].tabs.widget(n).toPlainText() for n in range(seen[1].tabs.count())]

@@ -2,8 +2,8 @@
 	"type": "Table",
 	"formatVersion": 1,
 	"name": "倉庫",
-	"memo": "持ち物と同じ型を使う",
+	"memo": "持ち物と同じ形を使う",
 	"kind": "readWrite",
-	"definition": "OwnedItem",
+	"definition": "InventoryItem",
 	"rows": []
 }
